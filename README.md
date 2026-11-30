@@ -212,6 +212,7 @@ VideoLingo Q 支持多种大模型方案：
 - **配置文件管理**：支持保存多个 LLM 配置模板，一键切换。
 
 ### 配音设置
+- **ElevenLabs**：在配音设置里选择 ElevenLabs，再在「合成模型」选择 **Eleven v4 Turbo（成本优先）**并保存。默认保留 **Eleven v4**；分别对应 `eleven_v4_turbo` 与 `eleven_v4`。API 费用以 [ElevenLabs 官方定价](https://elevenlabs.io/pricing/api) 和账户套餐为准。 正式配音会在合成前按准备好的文稿提示完整合成一遍的参考费用，工作台、日志及 MCP 状态可见；不是实扣。
 - **Edge TTS 预览**：在侧边栏选择音色后，点击 🔊 即可试听。
 - **火山引擎豆包 TTS (Volcengine Doubao TTS)**：已深度集成火山引擎语音合成服务，支持自然流畅、表现力强大的豆包 TTS 专属音色。在配置面板中输入 **Volcengine AppID**、**Access Token** 并填写选定音色的 **Voice Type**（可参照火山引擎官方文档）即可轻松开启电影质感配音。
 - **人声分离增强**：针对背景噪音大的视频，开启后可显著提升 ASR 准确率。

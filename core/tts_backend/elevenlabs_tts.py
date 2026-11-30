@@ -24,8 +24,8 @@ DEFAULT_ELEVENLABS_FEMALE_VOICE = "pFZP5JQG7iQjIQuC4Bku"  # Lily
 ELEVENLABS_VOICES_CACHE_PATH = os.path.join(APP_ROOT, "elevenlabs_voices.json")
 
 ELEVENLABS_MODELS: Dict[str, str] = {
-    "eleven_v4": "Eleven v4 (推荐·纯正中文母语·支持跨段缝合与低消耗)",
-    "eleven_v4_turbo": "Eleven v4 Turbo (极速低延迟·纯正中文母语)",
+    "eleven_v4": "Eleven v4（默认 · 表现力优先）",
+    "eleven_v4_turbo": "Eleven v4 Turbo（低延迟 · 成本优先）",
     "eleven_v3": "Eleven v3 (高表现力·纯正普通话/粤语·无跨段缝合)",
     "eleven_multilingual_v2": "Multilingual v2 (旧版·中文易带洋腔与误读)",
     "eleven_turbo_v2_5": "Turbo v2.5 (旧版·中文易带洋腔)",

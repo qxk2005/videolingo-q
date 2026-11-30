@@ -242,6 +242,10 @@
               ></div>
             </div>
 
+            <div v-if="wsState.task.dubbing_cost_estimate" class="rounded-lg border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-800 dark:text-amber-200" role="status">
+              {{ wsState.task.dubbing_cost_estimate }}
+            </div>
+
             <div v-if="wsState.task.stage === 'download'" class="grid grid-cols-2 md:grid-cols-4 gap-2 text-xs">
               <div
                 v-for="(label, idx) in ['1. 解析链接与 Cookie', '2. 拉取封面与音视频流', '3. FFmpeg 音画合并', '4. 探测与清洗官方字幕']"
