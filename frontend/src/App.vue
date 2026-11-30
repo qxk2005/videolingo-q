@@ -2266,7 +2266,7 @@ async function previewTtsVoice(method, voiceId) {
     const bodyPayload = { tts_method: method, voice_id: voiceId }
     if (method === 'elevenlabs_tts') {
       bodyPayload.api_key = cfg.elevenlabs_tts?.api_key || ''
-      bodyPayload.model_id = cfg.elevenlabs_tts?.model_id || 'eleven_v4'
+      bodyPayload.model_id = cfg.elevenlabs_tts?.model_id || 'eleven_v4_turbo'
     }
     const res = await fetch('/api/tts/preview', {
       method: 'POST',
@@ -2542,7 +2542,7 @@ async function fetchConfig() {
     {
       api_key: '',
       base_url: 'https://api.elevenlabs.io',
-      model_id: 'eleven_v4',
+      model_id: 'eleven_v4_turbo',
       male_voice: 'nPczCjzI2devNBz1zQrb',
       female_voice: 'pFZP5JQG7iQjIQuC4Bku',
       voice: 'pFZP5JQG7iQjIQuC4Bku',
@@ -2637,7 +2637,7 @@ async function saveAllConfig() {
     'edge_tts.female_voice': cfg.edge_tts?.female_voice || 'zh-CN-XiaoxiaoNeural',
     'edge_tts.voice': cfg.edge_tts?.female_voice || 'zh-CN-XiaoxiaoNeural',
     'elevenlabs_tts.api_key': cfg.elevenlabs_tts?.api_key || '',
-    'elevenlabs_tts.model_id': cfg.elevenlabs_tts?.model_id || 'eleven_v4',
+    'elevenlabs_tts.model_id': cfg.elevenlabs_tts?.model_id || 'eleven_v4_turbo',
     'elevenlabs_tts.male_voice': cfg.elevenlabs_tts?.male_voice || 'nPczCjzI2devNBz1zQrb',
     'elevenlabs_tts.female_voice': cfg.elevenlabs_tts?.female_voice || 'pFZP5JQG7iQjIQuC4Bku',
     'elevenlabs_tts.voice': cfg.elevenlabs_tts?.female_voice || 'pFZP5JQG7iQjIQuC4Bku',

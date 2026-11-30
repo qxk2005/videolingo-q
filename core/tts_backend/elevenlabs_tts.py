@@ -17,15 +17,15 @@ from core.utils.config_utils import APP_ROOT
 
 ELEVENLABS_SAMPLE_RATE = 24000
 DEFAULT_ELEVENLABS_BASE_URL = "https://api.elevenlabs.io"
-DEFAULT_ELEVENLABS_MODEL = "eleven_v4"
+DEFAULT_ELEVENLABS_MODEL = "eleven_v4_turbo"
 DEFAULT_ELEVENLABS_MALE_VOICE = "nPczCjzI2devNBz1zQrb"    # Brian
 DEFAULT_ELEVENLABS_FEMALE_VOICE = "pFZP5JQG7iQjIQuC4Bku"  # Lily
 
 ELEVENLABS_VOICES_CACHE_PATH = os.path.join(APP_ROOT, "elevenlabs_voices.json")
 
 ELEVENLABS_MODELS: Dict[str, str] = {
-    "eleven_v4": "Eleven v4（默认 · 表现力优先）",
-    "eleven_v4_turbo": "Eleven v4 Turbo（低延迟 · 成本优先）",
+    "eleven_v4_turbo": "Eleven v4 Turbo（默认 · 低延迟 · 成本优先）",
+    "eleven_v4": "Eleven v4（表现力优先）",
     "eleven_v3": "Eleven v3 (高表现力·纯正普通话/粤语·无跨段缝合)",
     "eleven_multilingual_v2": "Multilingual v2 (旧版·中文易带洋腔与误读)",
     "eleven_turbo_v2_5": "Turbo v2.5 (旧版·中文易带洋腔)",
@@ -189,8 +189,8 @@ def _get_requests_proxies() -> Optional[Dict[str, str]]:
 
 
 def ensure_elevenlabs_v4_model_migrated() -> str:
-    """One-time smooth migration from legacy default `eleven_multilingual_v2` -> `eleven_v4`
-    to eliminate foreign Mandarin accents, while respecting any subsequent manual choice."""
+    """Move an unset or never-migrated legacy default to v4 Turbo.
+    Existing explicit model choices are preserved."""
     try:
         migrated = bool(load_key("elevenlabs_tts.v4_default_migrated"))
     except Exception:

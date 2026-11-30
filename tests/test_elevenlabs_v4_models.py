@@ -11,16 +11,27 @@ config = import_module("core.utils.config_utils")
 
 
 class ElevenLabsV4ModelsTest(unittest.TestCase):
-    def test_default_and_legacy_migration_keep_standard_v4(self):
-        self.assertEqual(tts.DEFAULT_ELEVENLABS_MODEL, "eleven_v4")
-        self.assertIn("eleven_v4_turbo", tts.ELEVENLABS_MODELS)
-        for old_value in ("", "eleven_multilingual_v2", "eleven_v4_turbo"):
-            with self.subTest(old_value=old_value):
-                values = {"elevenlabs_tts.model_id": old_value}
+    def test_default_and_legacy_migration_use_turbo_without_clobbering_choices(self):
+        self.assertEqual(tts.DEFAULT_ELEVENLABS_MODEL, "eleven_v4_turbo")
+        self.assertIn("eleven_v4", tts.ELEVENLABS_MODELS)
+        cases = (
+            ("", False, "eleven_v4_turbo"),
+            ("eleven_multilingual_v2", False, "eleven_v4_turbo"),
+            ("eleven_multilingual_v2", True, "eleven_multilingual_v2"),
+            ("eleven_v4", False, "eleven_v4"),
+            ("eleven_v4", True, "eleven_v4"),
+            ("eleven_v3", True, "eleven_v3"),
+            ("eleven_v4_turbo", False, "eleven_v4_turbo"),
+        )
+        for old_value, migrated, expected in cases:
+            with self.subTest(old_value=old_value, migrated=migrated):
+                values = {
+                    "elevenlabs_tts.model_id": old_value,
+                    "elevenlabs_tts.v4_default_migrated": migrated,
+                }
                 with patch.object(tts, "load_key", side_effect=values.get), patch.object(
                     tts, "update_key", side_effect=values.__setitem__
                 ):
-                    expected = old_value if old_value == "eleven_v4_turbo" else "eleven_v4"
                     self.assertEqual(tts.get_elevenlabs_model_id(), expected)
                     self.assertTrue(values["elevenlabs_tts.v4_default_migrated"])
 
