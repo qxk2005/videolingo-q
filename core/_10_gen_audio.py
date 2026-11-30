@@ -14,7 +14,7 @@ import time
 import uuid
 import wave
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Dict, List, Tuple
+from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
 import pandas as pd
@@ -28,6 +28,7 @@ from core.tts_backend.doubao_tts import (
     get_doubao_style_prompt,
     resolve_doubao_voice,
 )
+from core.tts_backend.elevenlabs_cost import format_elevenlabs_cost
 from core.tts_backend.elevenlabs_tts import (
     get_elevenlabs_model_id,
     get_elevenlabs_voice_settings,
@@ -1648,8 +1649,18 @@ def merge_chunks(tasks_df: pd.DataFrame) -> pd.DataFrame:
     return tasks_df
 
 
+def _elevenlabs_dubbing_cost_message(tasks_df: pd.DataFrame) -> str:
+    character_count = 0
+    for cell in tasks_df["lines"]:
+        for line in _parse_lines_cell(cell):
+            text = clean_text_for_tts(line).strip()
+            if any(char.isalnum() for char in text):
+                character_count += len(text)
+    return format_elevenlabs_cost(get_elevenlabs_model_id(), character_count)
+
+
 @budget_task_scope
-def gen_audio() -> None:
+def gen_audio(on_cost_estimate: Optional[Callable[[str], None]] = None) -> None:
     """Main function: Generate audio and process timeline."""
     rprint("[bold magenta]🚀 Starting audio generation process...[/bold magenta]")
 
@@ -1667,6 +1678,11 @@ def gen_audio() -> None:
     rprint("[green]📊 Loaded task file successfully[/green]")
 
     tts_method = load_key("tts_method")
+    if tts_method == "elevenlabs_tts":
+        message = _elevenlabs_dubbing_cost_message(tasks_df)
+        print(message, flush=True)
+        if on_cost_estimate is not None:
+            on_cost_estimate(message)
     if tts_method in PARAGRAPH_TTS_METHODS and not single_attempt_active():
         tasks_df, speaker_sessions = generate_doubao_paragraphs(tasks_df)
         tasks_df = align_paragraphs_bidirectionally(tasks_df, speaker_sessions)

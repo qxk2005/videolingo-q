@@ -258,6 +258,7 @@ class PipelineState:
         self.started_at: float = 0.0
         self.error: Optional[str] = None
         self.toast: Optional[str] = None
+        self.dubbing_cost_estimate: Optional[str] = None
         self.speaker_review_confirmed: bool = False
         self.stop_requested: bool = False
         self.lock = threading.Lock()
@@ -265,6 +266,7 @@ class PipelineState:
     def start_task(self, stage: str, total_steps: int, step_name: str):
         reset_task_cancel()
         self.running = True
+        self.dubbing_cost_estimate = None
         self.stage = stage
         self.step_index = 1
         self.total_steps = total_steps
@@ -302,6 +304,7 @@ class PipelineState:
             "total_steps": self.total_steps,
             "step_name": self.step_name,
             "sub_step": self.sub_step,
+            "dubbing_cost_estimate": self.dubbing_cost_estimate,
             "percent": round(self.percent, 1),
             "speed": self.speed,
             "eta": self.eta,
@@ -404,6 +407,11 @@ class PipelineState:
 
 
 STATE = PipelineState()
+
+
+def _publish_dubbing_cost_estimate(message: str) -> None:
+    STATE.dubbing_cost_estimate = message
+
 
 app = FastAPI(title="VideoLingo Q 2.0 Studio API", version="2.0.0")
 app.add_middleware(
@@ -1970,7 +1978,7 @@ def start_dubbing_pipeline(force_continue: bool = False):
             STATE.percent = 65.0
             STATE.step_name = "3. 正在并发生成多角色配音并对齐时间轴..."
             STATE.sub_step = "正在调用 TTS 引擎并发合成各角色语音片段..."
-            _10_gen_audio.gen_audio()
+            _10_gen_audio.gen_audio(on_cost_estimate=_publish_dubbing_cost_estimate)
             STATE.percent = 85.0
             STATE.sub_step = "正在拼接完整配音轨道与对齐时间轴..."
             _11_merge_audio.merge_full_audio()
@@ -3142,7 +3150,7 @@ class BatchQueueManager:
                 self._update_running_task_progress(
                     t, 9, total_steps, "并发合成多角色配音", "正在调用 TTS 引擎并发合成并对齐语音轨道...", 92.0
                 )
-                _10_gen_audio.gen_audio()
+                _10_gen_audio.gen_audio(on_cost_estimate=_publish_dubbing_cost_estimate)
                 _11_merge_audio.merge_full_audio()
                 _copy_workspace_files("output", task_dir, clear_dst=True)
 
@@ -3859,7 +3867,7 @@ def start_one_shot_pipeline(payload: OneShotProcessPayload):
             STATE.step_index = 9
             STATE.percent = 88.0
             STATE.step_name = "9. 正在并发调用 TTS 合成多角色配音并对齐时间轴..."
-            _10_gen_audio.gen_audio()
+            _10_gen_audio.gen_audio(on_cost_estimate=_publish_dubbing_cost_estimate)
             _11_merge_audio.merge_full_audio()
 
             if STATE.stop_requested:
