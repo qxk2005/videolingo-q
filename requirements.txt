@@ -21,6 +21,10 @@ requests==2.32.3
 resampy==0.4.3
 spacy==3.7.4
 streamlit==1.38.0
+# Note: Main environment is pinned to Python 3.10, while yt-dlp >= 2026.11 and
+# yt-dlp-ejs >= 0.9.0 require Python >= 3.11. core/_1_ytdlp.py automatically
+# bootstraps/updates yt-dlp[default] inside .ytdlp_venv when Python 3.11+ is
+# available; the entries below serve only as a fallback in the main environment.
 yt-dlp
 yt-dlp-ejs
 youtube-transcript-api

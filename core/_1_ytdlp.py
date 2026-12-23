@@ -1,9 +1,12 @@
 import os,sys
 import glob
+import json
 import re
+import shutil
 import subprocess
+import tempfile
 from core.utils import *
-from core.utils.cancel_utils import check_task_cancelled
+from core.utils.cancel_utils import check_task_cancelled, register_cancellable_process
 import base64
 import hashlib
 import time
@@ -287,49 +290,277 @@ def _add_cookies_options(ydl_opts):
             pass
 
     if "js_runtimes" not in ydl_opts:
-        ydl_opts["js_runtimes"] = {'node': {}, 'deno': {}, 'quickjs': {}, 'bun': {}}
+        ydl_opts["js_runtimes"] = {'deno': {}, 'node': {}, 'quickjs': {}}
     if "remote_components" not in ydl_opts:
         ydl_opts["remote_components"] = {'ejs:github', 'ejs:npm'}
     # Note: Do NOT override extractor_args['youtube']['player_client'] here.
     # Forcing legacy 'web'/'mweb' clients triggers YouTube GVS PO Token blocks and downgrades streams to format 18 (360p).
     # Letting modern yt-dlp negotiate its built-in default clients (tv_samsung / visionos / m3u8 + deno EJS) unlocks full 1080p/4K & Premium streams.
 
-_ytdlp_updated_in_session = False
+_APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_YTDLP_VENV_DIR = os.path.join(_APP_ROOT, ".ytdlp_venv")
+_YTDLP_WORKER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_ytdlp_worker.py")
+_YTDLP_UPDATE_TTL_SEC = 12 * 3600
+_ytdlp_last_update_ts = 0.0
+_ytdlp_python_bin = None
+_ytdlp_python_checked = False
 
-def update_ytdlp():
-    global _ytdlp_updated_in_session
-    if not _ytdlp_updated_in_session:
+
+def _venv_python_path(venv_dir):
+    if sys.platform.startswith("win"):
+        return os.path.join(venv_dir, "Scripts", "python.exe")
+    return os.path.join(venv_dir, "bin", "python")
+
+
+def _is_python_311_plus(py_bin):
+    if not py_bin or not os.path.exists(py_bin):
+        return False
+    try:
+        subprocess.check_call(
+            [py_bin, "-c", "import sys; raise SystemExit(0 if sys.version_info >= (3, 11) else 1)"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _python_has_ytdlp(py_bin):
+    if not py_bin or not os.path.exists(py_bin):
+        return False
+    try:
+        subprocess.check_call(
+            [py_bin, "-c", "import yt_dlp"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=5,
+        )
+        return True
+    except Exception:
+        return False
+
+
+def _find_system_python311_plus():
+    home = os.path.expanduser("~")
+    candidates = []
+    for minor in ("3.12", "3.11", "3.13"):
+        candidates.extend(sorted(glob.glob(os.path.join(home, ".pyenv", "versions", f"{minor}.*", "bin", "python")), reverse=True))
+    for p in (
+        "/opt/homebrew/bin/python3.12",
+        "/opt/homebrew/bin/python3.11",
+        "/opt/homebrew/bin/python3.13",
+    ):
+        candidates.append(p)
+    for name in ("python3.12", "python3.11", "python3.13", "python3"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
+
+    seen = set()
+    for cand in candidates:
+        real = os.path.realpath(cand)
+        if real in seen:
+            continue
+        seen.add(real)
+        if _is_python_311_plus(cand):
+            return cand
+    return None
+
+
+def _ensure_ytdlp_python():
+    global _ytdlp_python_bin, _ytdlp_python_checked
+    if sys.version_info >= (3, 11):
+        return None
+    if _ytdlp_python_checked:
+        if _ytdlp_python_bin and os.path.exists(_ytdlp_python_bin):
+            return _ytdlp_python_bin
+        _ytdlp_python_checked = False
+
+    venv_py = _venv_python_path(_YTDLP_VENV_DIR)
+    if os.path.exists(venv_py) and _is_python_311_plus(venv_py) and _python_has_ytdlp(venv_py):
+        _ytdlp_python_bin = venv_py
+        _ytdlp_python_checked = True
+        return _ytdlp_python_bin
+
+    sys_py = _find_system_python311_plus()
+    if not sys_py:
+        rprint("[yellow]Warning: No Python 3.11+ interpreter found for isolated yt-dlp runtime. Falling back to current Python.[/yellow]")
+        _ytdlp_python_bin = None
+        _ytdlp_python_checked = True
+        return None
+
+    try:
+        rprint(f"[cyan]Setting up isolated Python 3.11+ yt-dlp runtime at {_YTDLP_VENV_DIR}...[/cyan]")
+        subprocess.check_call(
+            [sys_py, "-m", "venv", _YTDLP_VENV_DIR],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=60,
+        )
+        subprocess.check_call(
+            [venv_py, "-m", "pip", "install", "--upgrade", "yt-dlp[default]"],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=120,
+        )
+        if _is_python_311_plus(venv_py) and _python_has_ytdlp(venv_py):
+            _ytdlp_python_bin = venv_py
+            _ytdlp_python_checked = True
+            return _ytdlp_python_bin
+    except Exception as e:
+        rprint(f"[yellow]Warning: Failed to bootstrap isolated yt-dlp runtime: {e}. Falling back to current Python.[/yellow]")
+
+    _ytdlp_python_bin = None
+    _ytdlp_python_checked = True
+    return None
+
+
+def _sanitize_ydl_opts_for_json(ydl_opts):
+    def _convert(value):
+        if callable(value):
+            return None
+        if isinstance(value, dict):
+            cleaned = {}
+            for k, v in value.items():
+                if k == "progress_hooks":
+                    continue
+                if callable(v):
+                    continue
+                cleaned[k] = _convert(v)
+            return cleaned
+        if isinstance(value, (tuple, set)):
+            return [_convert(item) for item in value if not callable(item)]
+        if isinstance(value, list):
+            return [_convert(item) for item in value if not callable(item)]
+        return value
+
+    return _convert(ydl_opts or {})
+
+
+def _build_ytdlp_env():
+    env = os.environ.copy()
+    env["PYTHONUNBUFFERED"] = "1"
+    brew_bin = "/opt/homebrew/bin"
+    if os.path.isdir(brew_bin):
+        path_parts = env.get("PATH", "").split(os.pathsep) if env.get("PATH") else []
+        if brew_bin not in path_parts:
+            env["PATH"] = os.pathsep.join([brew_bin] + path_parts)
+    return env
+
+
+def _run_ytdlp_in_subprocess(python_bin, mode, url, ydl_opts):
+    fd, result_file = tempfile.mkstemp(prefix="ytdlp_res_", suffix=".json")
+    os.close(fd)
+    payload = {
+        "mode": mode,
+        "url": url,
+        "ydl_opts": _sanitize_ydl_opts_for_json(ydl_opts),
+        "result_file": result_file,
+    }
+    try:
+        proc = subprocess.Popen(
+            [python_bin, _YTDLP_WORKER_SCRIPT],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            bufsize=1,
+            env=_build_ytdlp_env(),
+        )
+        with register_cancellable_process(proc):
+            if proc.stdin is not None:
+                proc.stdin.write(json.dumps(payload, ensure_ascii=False))
+                proc.stdin.close()
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+                    check_task_cancelled()
+            ret = proc.wait()
+
+        res = None
+        if os.path.exists(result_file) and os.path.getsize(result_file) > 0:
+            with open(result_file, "r", encoding="utf-8") as f:
+                res = json.load(f)
+
+        if ret != 0 or not isinstance(res, dict) or not res.get("ok"):
+            err_msg = (res or {}).get("error") if isinstance(res, dict) else None
+            if not err_msg:
+                err_msg = f"yt-dlp worker failed with exit code {ret}"
+            raise RuntimeError(err_msg)
+
+        return res.get("data")
+    finally:
+        if os.path.exists(result_file):
+            try:
+                os.remove(result_file)
+            except Exception:
+                pass
+
+
+def extract_info_ytdlp(url, ydl_opts=None):
+    opts = dict(ydl_opts or {})
+    py_bin = _ensure_ytdlp_python()
+    if py_bin:
+        return _run_ytdlp_in_subprocess(py_bin, "extract_info", url, opts)
+    from yt_dlp import YoutubeDL
+    with YoutubeDL(opts) as ydl:
+        return ydl.extract_info(url, download=False)
+
+
+def run_ytdlp_download(url, ydl_opts):
+    opts = dict(ydl_opts or {})
+    py_bin = _ensure_ytdlp_python()
+    if py_bin:
+        _run_ytdlp_in_subprocess(py_bin, "download", url, opts)
+        return
+    from yt_dlp import YoutubeDL
+    with YoutubeDL(opts) as ydl:
+        ydl.download([url])
+
+
+def update_ytdlp(force=False):
+    global _ytdlp_last_update_ts
+    now = time.time()
+    if force or (now - _ytdlp_last_update_ts) >= _YTDLP_UPDATE_TTL_SEC:
+        target_py = _ensure_ytdlp_python() or sys.executable
+        is_isolated = (target_py != sys.executable)
         try:
             rprint("[cyan]Checking and updating yt-dlp...[/cyan]")
             subprocess.check_call(
-                [sys.executable, "-m", "pip", "install", "--upgrade", "yt-dlp", "yt-dlp-ejs"],
+                [target_py, "-m", "pip", "install", "--upgrade", "yt-dlp[default]"],
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
-                timeout=60
+                timeout=60,
             )
-            # Clear all cached yt_dlp modules and submodules to prevent version mismatches
-            for mod in list(sys.modules.keys()):
-                if mod == 'yt_dlp' or mod.startswith('yt_dlp.'):
-                    del sys.modules[mod]
+            if not is_isolated:
+                # Clear all cached yt_dlp modules and submodules to prevent version mismatches
+                for mod in list(sys.modules.keys()):
+                    if mod == 'yt_dlp' or mod.startswith('yt_dlp.'):
+                        del sys.modules[mod]
             rprint("[green]yt-dlp updated[/green]")
-            _ytdlp_updated_in_session = True
+            _ytdlp_last_update_ts = now
         except subprocess.TimeoutExpired:
             rprint("[yellow]Warning: Check for yt-dlp update timed out. Using local version.[/yellow]")
         except Exception as e:
             rprint(f"[yellow]Warning: Failed to update yt-dlp: {e}[/yellow]")
-        
+
     from yt_dlp import YoutubeDL
     return YoutubeDL
 
 def download_video_ytdlp(url, save_path='output', resolution='1080'):
     os.makedirs(save_path, exist_ok=True)
-    # Get YoutubeDL class after updating
-    YoutubeDL = update_ytdlp()
+    # Check/update yt-dlp (prefer isolated Python 3.11+ runtime)
+    update_ytdlp()
 
     fmt_selector = (
         'bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best'
         if resolution == 'best'
-        else f'bestvideo[height<={resolution}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={resolution}]+bestaudio/best[height<={resolution}]'
+        else f'bestvideo[height<={resolution}][ext=mp4]+bestaudio[ext=m4a]/bestvideo[height<={resolution}]+bestaudio/best[height<={resolution}]/bestvideo+bestaudio/best'
     )
     ydl_opts = {
         'format': fmt_selector,
@@ -345,7 +576,6 @@ def download_video_ytdlp(url, save_path='output', resolution='1080'):
         'progress_hooks': [lambda _d: check_task_cancelled()],
     }
 
-    import shutil
     ffmpeg_path = shutil.which("ffmpeg")
     if ffmpeg_path:
         ydl_opts['ffmpeg_location'] = ffmpeg_path
@@ -356,30 +586,37 @@ def download_video_ytdlp(url, save_path='output', resolution='1080'):
     try:
         ydl_opts_info = {'skip_download': True, 'noplaylist': True, 'nocheckcertificate': True}
         _add_cookies_options(ydl_opts_info)
-        with YoutubeDL(ydl_opts_info) as ydl_info:
-            info = ydl_info.extract_info(url, download=False)
-            title = info.get('title', 'video')
-            thumbnail_url = info.get('thumbnail')
-            
-            with open(os.path.join(save_path, 'video_title.txt'), 'w', encoding='utf-8') as f:
-                f.write(title)
-                
-            if thumbnail_url:
-                import requests
-                res = requests.get(thumbnail_url, timeout=10)
-                if res.status_code == 200:
-                    with open(os.path.join(save_path, 'video_cover.jpg'), 'wb') as f:
-                        f.write(res.content)
+        info = extract_info_ytdlp(url, ydl_opts_info)
+        title = info.get('title', 'video')
+        thumbnail_url = info.get('thumbnail')
+
+        with open(os.path.join(save_path, 'video_title.txt'), 'w', encoding='utf-8') as f:
+            f.write(title)
+
+        if thumbnail_url:
+            import requests
+            res = requests.get(thumbnail_url, timeout=10)
+            if res.status_code == 200:
+                with open(os.path.join(save_path, 'video_cover.jpg'), 'wb') as f:
+                    f.write(res.content)
     except Exception as e:
         print(f"Warning: Failed to fetch metadata in download_video: {e}")
         if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
             rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
 
-    with YoutubeDL(ydl_opts) as ydl:
-        try:
-            ydl.download([url])
-        except Exception as e:
-            if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
+    try:
+        run_ytdlp_download(url, ydl_opts)
+    except Exception as e:
+        err_text = str(e)
+        if (
+            ("Requested format is not available" in err_text or "n challenge solving failed" in err_text)
+            and (time.time() - _ytdlp_last_update_ts) > 600
+        ):
+            rprint("[yellow]检测到格式或 JS 挑战解析失败，正在强制更新 yt-dlp 后重试一次...[/yellow]")
+            update_ytdlp(force=True)
+            run_ytdlp_download(url, ydl_opts)
+        else:
+            if "confirm you're not a bot" in err_text or "Sign in" in err_text:
                 rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
             raise e
     
@@ -518,8 +755,8 @@ def download_subtitle_ytdlp(url, save_path='output'):
     """
     os.makedirs(save_path, exist_ok=True)
 
-    # Get YoutubeDL class
-    YoutubeDL = update_ytdlp()
+    # Check/update yt-dlp (prefer isolated Python 3.11+ runtime)
+    update_ytdlp()
     
     ydl_opts_info = {
         'skip_download': True,
@@ -528,14 +765,13 @@ def download_subtitle_ytdlp(url, save_path='output'):
     }
     _add_cookies_options(ydl_opts_info)
         
-    with YoutubeDL(ydl_opts_info) as ydl:
-        try:
-            info = ydl.extract_info(url, download=False)
-        except Exception as e:
-            rprint(f"[red]Failed to extract video info: {e}[/red]")
-            if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
-                rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
-            return None, "extract_failed"
+    try:
+        info = extract_info_ytdlp(url, ydl_opts_info)
+    except Exception as e:
+        rprint(f"[red]Failed to extract video info: {e}[/red]")
+        if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
+            rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
+        return None, "extract_failed"
 
     # Save video title and cover
     try:
@@ -638,14 +874,13 @@ def download_subtitle_ytdlp(url, save_path='output'):
         except Exception:
             pass
 
-    with YoutubeDL(ydl_opts_download) as ydl:
-        try:
-            ydl.download([url])
-        except Exception as e:
-            rprint(f"[red]Failed to download subtitle: {e}[/red]")
-            if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
-                rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
-            return None, "download_failed"
+    try:
+        run_ytdlp_download(url, ydl_opts_download)
+    except Exception as e:
+        rprint(f"[red]Failed to download subtitle: {e}[/red]")
+        if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
+            rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
+        return None, "download_failed"
 
     # Find the downloaded file
     downloaded_files = glob.glob(f"{save_path}/youtube_subtitle.*")

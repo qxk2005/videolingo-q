@@ -2688,7 +2688,6 @@ class BatchQueueManager:
             # 2. Full yt-dlp metadata extraction for duration or non-YouTube URLs
             if not title or not duration_str:
                 try:
-                    from yt_dlp import YoutubeDL
                     ydl_opts = {
                         "skip_download": True,
                         "noplaylist": True,
@@ -2699,17 +2698,16 @@ class BatchQueueManager:
                     if proxies and proxies.get("http"):
                         ydl_opts["proxy"] = proxies["http"]
                     _1_ytdlp._add_cookies_options(ydl_opts)
-                    with YoutubeDL(ydl_opts) as ydl:
-                        info = ydl.extract_info(url, download=False)
-                        if info:
-                            title = info.get("title") or title
-                            uploader = info.get("uploader") or info.get("channel") or uploader
-                            thumb_url = info.get("thumbnail") or thumb_url
-                            dur = info.get("duration")
-                            if dur:
-                                m, s = divmod(int(dur), 60)
-                                h, m = divmod(m, 60)
-                                duration_str = f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+                    info = _1_ytdlp.extract_info_ytdlp(url, ydl_opts=ydl_opts)
+                    if info:
+                        title = info.get("title") or title
+                        uploader = info.get("uploader") or info.get("channel") or uploader
+                        thumb_url = info.get("thumbnail") or thumb_url
+                        dur = info.get("duration")
+                        if dur:
+                            m, s = divmod(int(dur), 60)
+                            h, m = divmod(m, 60)
+                            duration_str = f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
                 except Exception:
                     pass
 

@@ -171,7 +171,8 @@ graph TD
 ## 🚀 快速开始
 
 ### 安装要求
-- Python 3.10
+- Python 3.10（主环境严格要求）
+- Python 3.11+ 与 Deno / Node.js（推荐，用于 YouTube 高清下载的独立 `.ytdlp_venv` 与新版 `yt-dlp` EJS 挑战解密）
 - FFmpeg (必须安装)
 - NVIDIA GPU (推荐，需安装 CUDA 12.6 与 CUDNN 9.3)
 
