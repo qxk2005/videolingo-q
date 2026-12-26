@@ -345,7 +345,7 @@ def compact_workspace_snapshot(full_state: Dict[str, Any], output_dir: str = "ou
                 cover_version = ""
 
     raw_logs = full_state.get("logs")
-    logs = list(raw_logs)[-80:] if isinstance(raw_logs, list) else []
+    logs = list(raw_logs)[-120:] if isinstance(raw_logs, list) else []
 
     return {
         "video": video,
@@ -595,6 +595,7 @@ class RemoteRelayBridge:
             send_lock = asyncio.Lock()
             push_now_event = asyncio.Event()
             push_now_event.set()
+            force_log_sync = False
 
             async def _send_json(payload: Dict[str, Any]) -> None:
                 raw = json.dumps(payload, ensure_ascii=False)
@@ -628,6 +629,7 @@ class RemoteRelayBridge:
                         pass
 
                 async def _push_loop() -> None:
+                    nonlocal force_log_sync
                     last_snap_hash = ""
                     last_ping_at = time.monotonic()
                     while not self._stop_event.is_set() and not self._reload_event.is_set():
@@ -647,11 +649,21 @@ class RemoteRelayBridge:
                                 push_now_event.clear()
                                 await _send_json({"type": "state_snapshot", "snapshot": snapshot})
                                 last_snap_hash = snap_hash
+                                if not self._last_log_tail:
+                                    snap_logs = snapshot.get("logs")
+                                    if isinstance(snap_logs, list) and snap_logs:
+                                        self._last_log_tail = list(snap_logs)[-120:]
                                 await _upload_cover_if_needed(snapshot)
 
                             # 推送增量日志
                             current_logs = await asyncio.to_thread(self._get_logs_fn)
-                            if current_logs:
+                            if force_log_sync:
+                                force_log_sync = False
+                                if current_logs:
+                                    tail_logs = list(current_logs)[-120:]
+                                    self._last_log_tail = tail_logs
+                                    await _send_json({"type": "log_batch", "lines": tail_logs[-100:]})
+                            elif current_logs:
                                 delta = self._compute_log_delta(current_logs)
                                 if delta:
                                     await _send_json({"type": "log_batch", "lines": delta[-100:]})
@@ -684,6 +696,8 @@ class RemoteRelayBridge:
                         if mtype == "ping":
                             await _send_json({"type": "pong", "ts": int(time.time() * 1000)})
                         elif mtype == "request_state":
+                            nonlocal force_log_sync
+                            force_log_sync = True
                             push_now_event.set()
                         elif mtype == "command":
                             cmd_id = str(msg.get("id") or "")
@@ -731,9 +745,11 @@ class RemoteRelayBridge:
 
     def _compute_log_delta(self, current_logs: List[str]) -> List[str]:
         tail = list(current_logs)[-120:]
+        if not tail:
+            return []
         if not self._last_log_tail:
             self._last_log_tail = tail
-            return []
+            return tail
         if tail == self._last_log_tail:
             return []
         prev = self._last_log_tail

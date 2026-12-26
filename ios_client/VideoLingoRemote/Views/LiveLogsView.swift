@@ -37,9 +37,9 @@ struct LiveLogsView: View {
                     ScrollView {
                         LazyVStack(alignment: .leading, spacing: 4) {
                             if filteredLogs.isEmpty {
-                                Text(client.logs.isEmpty ? "暂无日志，连接 Mac 后会自动同步实时输出。" : "没有匹配「\(keyword)」的日志行")
+                                Text(emptyStateText)
                                     .font(.caption)
-                                    .foregroundStyle(.gray)
+                                    .foregroundStyle(client.lastDecodeError != nil ? Color(red: 1.0, green: 0.45, blue: 0.45) : .gray)
                                     .padding()
                             } else {
                                 ForEach(Array(filteredLogs.enumerated()), id: \.offset) { idx, line in
@@ -66,8 +66,19 @@ struct LiveLogsView: View {
             }
             .navigationTitle("实时日志")
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                if client.logs.isEmpty && client.config != nil {
+                    client.requestStateRefresh()
+                }
+            }
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        client.requestStateRefresh()
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(client.config == nil)
                     Toggle("自动滚底", isOn: $autoScroll)
                         .toggleStyle(.button)
                         .font(.caption)
@@ -87,6 +98,25 @@ struct LiveLogsView: View {
                 }
             }
         }
+    }
+
+    private var emptyStateText: String {
+        if !client.logs.isEmpty {
+            return "没有匹配「\(keyword)」的日志行"
+        }
+        if let err = client.lastDecodeError, !err.isEmpty {
+            return err
+        }
+        if client.config == nil {
+            return "尚未配对 Mac，请前往「连接设置」扫码配对。"
+        }
+        if client.connectionState != .connected {
+            return "中继状态：\(client.connectionState.label)，连接成功后将自动同步日志。"
+        }
+        if !client.macOnline {
+            return "中继已连接，等待 Mac 上线同步日志。"
+        }
+        return "Mac 已在线，当前暂无输出日志（启动任务或点击右上角刷新按钮同步）。"
     }
 
     private func colorForLogLine(_ line: String) -> Color {

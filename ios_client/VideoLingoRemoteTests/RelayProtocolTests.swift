@@ -86,6 +86,50 @@ final class RelayProtocolTests: XCTestCase {
         XCTAssertEqual(snap.task.percent, 65.5)
     }
 
+    func testWorkspaceSnapshotDecodingWithBackendDictTermsAndElapsedSec() throws {
+        let json = #"""
+        {
+          "video": {
+            "exists": true,
+            "file_name": "demo.mp4",
+            "title": "Demo Video"
+          },
+          "stage_b": {
+            "steps": [{"id": 1, "name": "1. WhisperX", "done": true}],
+            "src_srt_exists": true,
+            "sub_video_exists": false,
+            "suspicious_terms": [
+              {"term": "Pyannote", "category": "proper_noun", "count": 3, "example": "Use Pyannote"}
+            ]
+          },
+          "stage_c": {
+            "steps": [],
+            "waiting_confirm": false,
+            "dub_video_exists": false
+          },
+          "task": {
+            "running": true,
+            "stage": "download",
+            "step_name": "正在下载",
+            "percent": 16.9,
+            "elapsed_sec": 153
+          },
+          "encoding": [
+            {"Stage": "Original", "VideoCodec": "h264", "AudioCodec": "aac", "Resolution": "1920x1080", "Size": "10.0 MB", "Duration": "01:00"}
+          ],
+          "logs": ["[01:06:33] [download] 16.9%"],
+          "cover_version": "abc123"
+        }
+        """#
+        let snap = try JSONDecoder().decode(WorkspaceSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(snap.stageB.suspiciousTerms?.first?.term, "Pyannote")
+        XCTAssertEqual(snap.stageB.suspiciousTerms?.first?.count, 3)
+        XCTAssertEqual(snap.stageB.suspiciousTerms?.first?.category, "proper_noun")
+        XCTAssertEqual(snap.task.elapsed, 153)
+        XCTAssertEqual(snap.encoding?.first?.videoCodec, "h264")
+        XCTAssertEqual(snap.logs?.first, "[01:06:33] [download] 16.9%")
+    }
+
     func testOutgoingCommandEncoding() throws {
         let env = OutgoingCommandEnvelope(
             id: "cmd-1",

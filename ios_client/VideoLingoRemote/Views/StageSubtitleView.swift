@@ -32,8 +32,9 @@ struct StageSubtitleView: View {
                         .foregroundStyle(.orange)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(spacing: 6) {
-                            ForEach(terms.prefix(12), id: \.self) { term in
-                                Text(term)
+                            ForEach(terms.prefix(12)) { item in
+                                let label = (item.count ?? 0) > 1 ? "\(item.term) ×\(item.count!)" : item.term
+                                Text(label)
                                     .font(.caption2)
                                     .padding(.horizontal, 8)
                                     .padding(.vertical, 4)

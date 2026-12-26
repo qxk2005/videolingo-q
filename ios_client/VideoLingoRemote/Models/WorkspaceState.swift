@@ -64,11 +64,50 @@ struct PipelineStep: Codable, Identifiable, Equatable {
     var waiting: Bool?
 }
 
+struct SuspiciousTermItem: Codable, Equatable, Hashable, Identifiable {
+    var term: String
+    var category: String?
+    var count: Int?
+    var example: String?
+
+    var id: String { "\(term)|\(category ?? "")|\(count ?? 0)" }
+
+    enum CodingKeys: String, CodingKey {
+        case term
+        case category
+        case count
+        case example
+    }
+
+    init(term: String, category: String? = nil, count: Int? = nil, example: String? = nil) {
+        self.term = term
+        self.category = category
+        self.count = count
+        self.example = example
+    }
+
+    init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let str = try? single.decode(String.self) {
+            self.term = str
+            self.category = nil
+            self.count = nil
+            self.example = nil
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.term = (try? container.decode(String.self, forKey: .term)) ?? ""
+        self.category = try? container.decodeIfPresent(String.self, forKey: .category)
+        self.count = try? container.decodeIfPresent(Int.self, forKey: .count)
+        self.example = try? container.decodeIfPresent(String.self, forKey: .example)
+    }
+}
+
 struct StageBInfo: Codable, Equatable {
     var steps: [PipelineStep]
     var srcSrtExists: Bool
     var subVideoExists: Bool
-    var suspiciousTerms: [String]?
+    var suspiciousTerms: [SuspiciousTermItem]?
 
     enum CodingKeys: String, CodingKey {
         case steps
@@ -179,7 +218,7 @@ struct TaskProgressInfo: Codable, Equatable {
         case speed
         case eta
         case totalSize = "total_size"
-        case elapsed
+        case elapsed = "elapsed_sec"
         case error
         case toast
     }
@@ -218,6 +257,8 @@ struct EncodingRow: Codable, Identifiable, Equatable {
     var id: String { stage ?? UUID().uuidString }
     var stage: String?
     var codec: String?
+    var videoCodec: String?
+    var audioCodec: String?
     var resolution: String?
     var size: String?
     var duration: String?
@@ -225,6 +266,8 @@ struct EncodingRow: Codable, Identifiable, Equatable {
     enum CodingKeys: String, CodingKey {
         case stage = "Stage"
         case codec = "Codec"
+        case videoCodec = "VideoCodec"
+        case audioCodec = "AudioCodec"
         case resolution = "Resolution"
         case size = "Size"
         case duration = "Duration"

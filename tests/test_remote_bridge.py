@@ -83,12 +83,25 @@ class TestRemoteBridgeHelpers(unittest.TestCase):
             "stage_b": {"steps": []},
             "stage_c": {"steps": [], "speaker_review": {"available": True, "speakers": [], "lines": lines}},
             "task": {"running": False},
-            "logs": [f"log {i}" for i in range(120)],
+            "logs": [f"log {i}" for i in range(150)],
         }
         snap = compact_workspace_snapshot(full)
         self.assertEqual(len(snap["stage_c"]["speaker_review"]["lines"]), 200)
         self.assertEqual(snap["stage_c"]["speaker_review"]["total_lines"], 260)
-        self.assertEqual(len(snap["logs"]), 80)
+        self.assertEqual(len(snap["logs"]), 120)
+
+    def test_compute_log_delta_emits_first_batch_and_incremental(self):
+        bridge = RemoteRelayBridge(
+            get_state_fn=lambda: {},
+            get_logs_fn=lambda: [],
+            local_api_base="http://127.0.0.1:8502",
+        )
+        self.assertEqual(bridge._compute_log_delta([]), [])
+        first = ["[01:00:01] line 1", "[01:00:02] line 2"]
+        self.assertEqual(bridge._compute_log_delta(first), first)
+        self.assertEqual(bridge._compute_log_delta(first), [])
+        second = first + ["[01:00:03] line 3", "[01:00:04] line 4"]
+        self.assertEqual(bridge._compute_log_delta(second), ["[01:00:03] line 3", "[01:00:04] line 4"])
 
 
 class TestRemoteBridgeDispatch(unittest.TestCase):

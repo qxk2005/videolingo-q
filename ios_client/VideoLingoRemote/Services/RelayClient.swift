@@ -31,6 +31,7 @@ final class RelayClient {
     var logs: [String] = []
     var coverImage: UIImage?
     var toastMessage: String?
+    var lastDecodeError: String?
     var isSendingCommand: Bool = false
     var loadingSpeakerClipID: String?
 
@@ -116,6 +117,7 @@ final class RelayClient {
         logs = []
         coverImage = nil
         lastLoadedCoverVersion = ""
+        lastDecodeError = nil
         connectionState = .unconfigured
         toastMessage = "已解除配对并清除本地令牌"
     }
@@ -199,9 +201,12 @@ final class RelayClient {
             if let ms = state.lastSeenAt {
                 lastSeenAt = Date(timeIntervalSince1970: ms / 1000.0)
             }
+            lastDecodeError = nil
             if let snap = state.snapshot {
                 applySnapshot(snap)
             }
+        } catch let decErr as DecodingError {
+            lastDecodeError = "状态快照解码失败：\(decErr.localizedDescription)"
         } catch {
             // 忽略后台刷新错误，交由 WS 重连状态提示
         }
@@ -398,10 +403,16 @@ final class RelayClient {
             return
         }
 
-        if type == "state_snapshot", let snapObj = obj["snapshot"],
-           let snapData = try? JSONSerialization.data(withJSONObject: snapObj),
-           let decoded = try? JSONDecoder().decode(WorkspaceSnapshot.self, from: snapData) {
-            applySnapshot(decoded)
+        if type == "state_snapshot", let snapObj = obj["snapshot"] {
+            do {
+                let snapData = try JSONSerialization.data(withJSONObject: snapObj)
+                let decoded = try JSONDecoder().decode(WorkspaceSnapshot.self, from: snapData)
+                lastDecodeError = nil
+                applySnapshot(decoded)
+            } catch {
+                lastDecodeError = "状态快照解码失败：\(error.localizedDescription)"
+                toastMessage = "⚠️ 状态解码失败，请检查客户端版本"
+            }
             return
         }
 
