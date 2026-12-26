@@ -413,7 +413,7 @@ MCP_TOOLS: List[Dict[str, Any]] = [
         "name": "videolingo_load_media",
         "description": (
             "【阶段 A：加载视频或字幕】向单视频工作台（Studio）加载媒体资源。支持三种方式："
-            "1. 通过 url 下载在线视频（YouTube等）并自动探测官方字幕；"
+            "1. 通过 url 下载在线视频（YouTube等）并自动探测官方字幕，支持 no_audio=True 仅下载视频画面、不下载原音轨；"
             "2. 通过 local_video_path 直接导入本地视频或音频文件（.mp4/.mov/.mkv/.mp3/.wav等）；"
             "3. 通过 local_subtitle_path 直接导入本地外挂字幕文件（.srt/.vtt）以跳过 WhisperX 语音识别。"
         ),
@@ -434,6 +434,11 @@ MCP_TOOLS: List[Dict[str, Any]] = [
                     "type": "boolean",
                     "default": False,
                     "description": "仅下载在线视频的官方字幕而不重新下载视频文件",
+                },
+                "no_audio": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "仅下载视频画面、不下载原音轨（默认 False，下载完整音视频）",
                 },
                 "local_video_path": {
                     "type": "string",
@@ -947,7 +952,7 @@ def execute_mcp_tool(name: str, arguments: Optional[Dict[str, Any]] = None) -> D
                 timeout=60.0,
             )
         elif args.get("url"):
-            results["download_video"] = _api_request(
+            download_res = _api_request(
                 "POST",
                 "/api/video/download",
                 payload={
@@ -956,6 +961,9 @@ def execute_mcp_tool(name: str, arguments: Optional[Dict[str, Any]] = None) -> D
                     "subtitle_only": bool(args.get("subtitle_only", False)),
                 },
             )
+            if bool(args.get("no_audio", False)) and isinstance(download_res, dict):
+                download_res = {**download_res, "no_audio": True}
+            results["download_video"] = download_res
         if args.get("local_subtitle_path"):
             results["import_subtitle"] = _api_request(
                 "POST",
