@@ -36,6 +36,8 @@ class McpAuditLogTest(unittest.TestCase):
         secret_el = "sk_fake_elevenlabs_secret_1234567890"
         secret_db = "db_access_token_abcdef123456"
         secret_cookie = "# Netscape HTTP Cookie File\n.youtube.com\tTRUE\t/\tTRUE\t1999999999\tSAPISID\tmy_secret_cookie"
+        secret_bark_key = "a1b2c3d4e5f67890a1b2c3d4e5f67890a1b2c3d4e5f67890"
+        secret_bark_url = f"https://demo-bark.example.workers.dev/{secret_bark_key}"
         raw_payload = {
             "updates": {
                 "tts_method": "elevenlabs_tts",
@@ -44,9 +46,11 @@ class McpAuditLogTest(unittest.TestCase):
                 "api": {"key": "sk-proj-supersecretkeyvalue12345"},
                 "pyannote.hf_token": "hf_abcdefghijklmnopqrstuvwxyz",
                 "youtube": {"cookies_from_browser": "chrome", "cookies_path": "output/youtube_cookies.txt"},
+                "notifications.bark.server_url": secret_bark_url,
+                "notifications": {"bark": {"server_url": secret_bark_url, "group": "VideoLingo"}},
             },
             "cookies_content": secret_cookie,
-            "note": "Authorization: Bearer my_bearer_secret_token_99999",
+            "note": f"Authorization: Bearer my_bearer_secret_token_99999 | push={secret_bark_url}",
         }
 
         redacted = mcp_audit.redact_sensitive_data(raw_payload)
@@ -54,6 +58,7 @@ class McpAuditLogTest(unittest.TestCase):
 
         self.assertNotIn(secret_el, serialized)
         self.assertNotIn(secret_db, serialized)
+        self.assertNotIn(secret_bark_key, serialized)
         self.assertNotIn("my_secret_cookie", serialized)
         self.assertNotIn("supersecretkeyvalue12345", serialized)
         self.assertNotIn("hf_abcdefghijklmnopqrstuvwxyz", serialized)
@@ -65,6 +70,8 @@ class McpAuditLogTest(unittest.TestCase):
         self.assertEqual(redacted["updates"]["youtube"]["cookies_from_browser"], "chrome")
         self.assertEqual(redacted["updates"]["youtube"]["cookies_path"], "output/youtube_cookies.txt")
         self.assertEqual(redacted["updates"]["elevenlabs_tts.api_key"], mcp_audit.REDACTED_PLACEHOLDER)
+        self.assertEqual(redacted["updates"]["notifications.bark.server_url"], mcp_audit.REDACTED_PLACEHOLDER)
+        self.assertEqual(redacted["updates"]["notifications"]["bark"]["group"], "VideoLingo")
         self.assertEqual(redacted["cookies_content"], mcp_audit.REDACTED_PLACEHOLDER)
 
     def test_jsonrpc_session_and_tool_calls_recorded_with_tts_trace(self):

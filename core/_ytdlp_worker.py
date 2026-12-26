@@ -1,7 +1,11 @@
 """Standalone yt-dlp worker executed in a Python 3.11+ interpreter (e.g., .ytdlp_venv)."""
 import json
+import os
+import shutil
 import sys
+import tempfile
 import traceback
+from contextlib import contextmanager
 
 
 def _configure_stdio():
@@ -48,6 +52,27 @@ def _write_result(result_file: str, payload: dict) -> None:
         json.dump(payload, f, ensure_ascii=False)
 
 
+@contextmanager
+def _isolated_cookiefile_opts(opts: dict):
+    """Copy cookiefile to a temp path so yt-dlp never overwrites the user's source file."""
+    prepared = dict(opts or {})
+    tmp_cookie = ""
+    cookiefile = prepared.get("cookiefile")
+    if cookiefile and isinstance(cookiefile, str) and os.path.isfile(cookiefile):
+        fd, tmp_cookie = tempfile.mkstemp(prefix="ytdlp_cookie_", suffix=".txt")
+        os.close(fd)
+        shutil.copy2(cookiefile, tmp_cookie)
+        prepared["cookiefile"] = tmp_cookie
+    try:
+        yield prepared
+    finally:
+        if tmp_cookie and os.path.exists(tmp_cookie):
+            try:
+                os.remove(tmp_cookie)
+            except Exception:
+                pass
+
+
 def main() -> int:
     _configure_stdio()
     result_file = ""
@@ -61,18 +86,19 @@ def main() -> int:
 
         from yt_dlp import YoutubeDL
 
-        if mode == "extract_info":
-            with YoutubeDL(ydl_opts) as ydl:
-                info = ydl.extract_info(url, download=False)
-            _write_result(result_file, {"ok": True, "data": _serialize_info(info)})
-            return 0
-        elif mode == "download":
-            with YoutubeDL(ydl_opts) as ydl:
-                ydl.download([url])
-            _write_result(result_file, {"ok": True, "data": None})
-            return 0
-        else:
-            raise ValueError(f"Unsupported yt-dlp worker mode: {mode}")
+        with _isolated_cookiefile_opts(ydl_opts) as safe_opts:
+            if mode == "extract_info":
+                with YoutubeDL(safe_opts) as ydl:
+                    info = ydl.extract_info(url, download=False)
+                _write_result(result_file, {"ok": True, "data": _serialize_info(info)})
+                return 0
+            elif mode == "download":
+                with YoutubeDL(safe_opts) as ydl:
+                    ydl.download([url])
+                _write_result(result_file, {"ok": True, "data": None})
+                return 0
+            else:
+                raise ValueError(f"Unsupported yt-dlp worker mode: {mode}")
     except Exception as e:
         try:
             _write_result(

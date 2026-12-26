@@ -216,3 +216,23 @@ language_split_with_space:
 language_split_without_space:
 - 'zh'
 - 'ja'
+
+# iPhone push notifications via Bark (https://bark.day.app/#/params)
+notifications:
+  bark:
+    enabled: false
+    server_url: ''
+    device_key: ''
+    notify_on_complete: true
+    notify_on_error: true
+    notify_on_waiting_confirm: true
+    group: 'VideoLingo'
+    is_archive: true
+    icon: ''
+    url: ''
+    complete_level: 'active'
+    complete_sound: 'minuet'
+    waiting_level: 'timeSensitive'
+    waiting_sound: 'anticipate'
+    error_level: 'timeSensitive'
+    error_sound: 'alarm'

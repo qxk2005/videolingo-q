@@ -1323,6 +1323,10 @@
               <span class="flex items-center gap-2"><span>🍪</span><span>YouTube 会员 Cookies</span></span>
               <span v-if="cookiesStatus.effective_mode !== 'none'" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
             </button>
+            <button @click="settingsTab = 'notify'" :class="settingsTab === 'notify' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-500 hover:bg-slate-500/10'" class="px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2"><span>🔔</span><span>消息推送 (Bark)</span></span>
+              <span v-if="cfg.notifications?.bark?.enabled && cfg.notifications?.bark?.server_url" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+            </button>
           </div>
 
           <div class="col-span-9 p-5 overflow-y-auto max-h-[74vh] text-xs">
@@ -1588,6 +1592,129 @@
                     >
                       💾 保存浏览器选项
                     </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- NOTIFICATIONS (BARK) -->
+            <div v-if="settingsTab === 'notify' && cfg.notifications?.bark" class="flex flex-col gap-4">
+              <label class="studio-subtle p-3.5 rounded-xl flex items-center justify-between cursor-pointer border border-blue-500/20">
+                <div>
+                  <div class="font-bold text-sm flex items-center gap-2">
+                    <span>🔔 启用 iPhone Bark 消息推送</span>
+                    <span
+                      class="px-2 py-0.5 rounded text-[10px] font-bold"
+                      :class="cfg.notifications.bark.enabled && cfg.notifications.bark.server_url ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : 'bg-slate-500/15 text-slate-500'"
+                    >
+                      {{ cfg.notifications.bark.enabled && cfg.notifications.bark.server_url ? '已就绪' : '未启用' }}
+                    </span>
+                  </div>
+                  <div class="text-slate-400 mt-0.5">下载、字幕、配音、一键处理与批量队列在完成、异常或待确认时异步推送（手动停止不推送）</div>
+                </div>
+                <input type="checkbox" v-model="cfg.notifications.bark.enabled" class="w-4 h-4 accent-blue-600" />
+              </label>
+
+              <div class="studio-subtle p-4 rounded-xl flex flex-col gap-2.5">
+                <div class="flex items-center justify-between gap-2">
+                  <label class="font-bold text-xs">Bark 服务器地址 (`server_url`) 与设备 Key (`device_key`)</label>
+                  <button
+                    @click="barkShowUrl = !barkShowUrl"
+                    type="button"
+                    class="text-[11px] text-blue-500 hover:underline font-medium"
+                  >
+                    {{ barkShowUrl ? '🙈 隐藏敏感字段' : '👁️ 显示敏感字段' }}
+                  </button>
+                </div>
+                <div class="flex flex-col gap-2">
+                  <input
+                    v-model="cfg.notifications.bark.server_url"
+                    :type="barkShowUrl ? 'text' : 'password'"
+                    placeholder="自建服务器根地址（如 https://xxx.workers.dev/前缀），或直接填写完整推送链接"
+                    class="studio-input w-full px-3 py-2 rounded-lg font-mono text-xs"
+                  />
+                  <div class="flex gap-2">
+                    <input
+                      v-model="cfg.notifications.bark.device_key"
+                      :type="barkShowUrl ? 'text' : 'password'"
+                      placeholder="iPhone 设备 Key（自建服务器必填，自动走 POST /push；留空则直接 POST 上方地址）"
+                      class="studio-input flex-1 px-3 py-2 rounded-lg font-mono text-xs"
+                    />
+                    <button
+                      @click="sendBarkTest"
+                      :disabled="barkTesting || !cfg.notifications.bark.server_url?.trim()"
+                      class="px-3.5 py-2 rounded-lg bg-emerald-600 text-white font-semibold hover:bg-emerald-700 disabled:opacity-50 transition shrink-0"
+                    >
+                      {{ barkTesting ? '⏳ 发送中...' : '📲 发送测试推送' }}
+                    </button>
+                  </div>
+                </div>
+                <div class="text-[11px] text-slate-400">
+                  自建/反代 Bark 服务器请填根地址 + 设备 Key（走 <code>POST /push</code>）；优先走全局代理并在代理失败时自动回退直连；MCP 审计日志会自动脱敏地址与设备 Key。参考参数文档：
+                  <a href="https://bark.day.app/#/params" target="_blank" rel="noreferrer" class="text-blue-500 hover:underline">bark.day.app/#/params</a>
+                </div>
+              </div>
+
+              <div class="studio-subtle p-4 rounded-xl flex flex-col gap-2.5">
+                <div class="font-bold text-xs">🎯 触发事件与通知分级</div>
+                <div class="flex flex-col gap-2.5">
+                  <div class="grid grid-cols-12 items-center gap-2">
+                    <label class="col-span-4 flex items-center gap-2 cursor-pointer font-medium">
+                      <input type="checkbox" v-model="cfg.notifications.bark.notify_on_complete" class="w-4 h-4 accent-blue-600" />
+                      <span>✅ 任务完成 / 队列汇总</span>
+                    </label>
+                    <select v-model="cfg.notifications.bark.complete_level" class="col-span-4 studio-input px-2.5 py-1.5 rounded-lg">
+                      <option v-for="lv in barkLevelOptions" :key="lv.value" :value="lv.value">{{ lv.label }}</option>
+                    </select>
+                    <select v-model="cfg.notifications.bark.complete_sound" class="col-span-4 studio-input px-2.5 py-1.5 rounded-lg">
+                      <option v-for="snd in barkSoundOptions" :key="snd.value" :value="snd.value">{{ snd.label }}</option>
+                    </select>
+                  </div>
+                  <div class="grid grid-cols-12 items-center gap-2">
+                    <label class="col-span-4 flex items-center gap-2 cursor-pointer font-medium">
+                      <input type="checkbox" v-model="cfg.notifications.bark.notify_on_waiting_confirm" class="w-4 h-4 accent-blue-600" />
+                      <span>⏸️ 等待确认说话人</span>
+                    </label>
+                    <select v-model="cfg.notifications.bark.waiting_level" class="col-span-4 studio-input px-2.5 py-1.5 rounded-lg">
+                      <option v-for="lv in barkLevelOptions" :key="lv.value" :value="lv.value">{{ lv.label }}</option>
+                    </select>
+                    <select v-model="cfg.notifications.bark.waiting_sound" class="col-span-4 studio-input px-2.5 py-1.5 rounded-lg">
+                      <option v-for="snd in barkSoundOptions" :key="snd.value" :value="snd.value">{{ snd.label }}</option>
+                    </select>
+                  </div>
+                  <div class="grid grid-cols-12 items-center gap-2">
+                    <label class="col-span-4 flex items-center gap-2 cursor-pointer font-medium">
+                      <input type="checkbox" v-model="cfg.notifications.bark.notify_on_error" class="w-4 h-4 accent-blue-600" />
+                      <span>❌ 任务异常中断</span>
+                    </label>
+                    <select v-model="cfg.notifications.bark.error_level" class="col-span-4 studio-input px-2.5 py-1.5 rounded-lg">
+                      <option v-for="lv in barkLevelOptions" :key="lv.value" :value="lv.value">{{ lv.label }}</option>
+                    </select>
+                    <select v-model="cfg.notifications.bark.error_sound" class="col-span-4 studio-input px-2.5 py-1.5 rounded-lg">
+                      <option v-for="snd in barkSoundOptions" :key="snd.value" :value="snd.value">{{ snd.label }}</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <div class="studio-subtle p-4 rounded-xl flex flex-col gap-3">
+                <div class="font-bold text-xs">🧩 高级参数</div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div class="flex flex-col gap-1">
+                    <label class="font-medium text-slate-500">消息分组 (`group`)</label>
+                    <input v-model="cfg.notifications.bark.group" type="text" placeholder="VideoLingo" class="studio-input px-3 py-1.5 rounded-lg" />
+                  </div>
+                  <label class="studio-card px-3 py-2 rounded-lg flex items-center justify-between cursor-pointer self-end">
+                    <span class="font-medium">保存到 Bark 历史 (`isArchive=1`)</span>
+                    <input type="checkbox" v-model="cfg.notifications.bark.is_archive" class="w-4 h-4 accent-blue-600" />
+                  </label>
+                  <div class="flex flex-col gap-1">
+                    <label class="font-medium text-slate-500">自定义图标 URL (`icon`，可选)</label>
+                    <input v-model="cfg.notifications.bark.icon" type="text" placeholder="留空使用默认 Bark 图标" class="studio-input px-3 py-1.5 rounded-lg font-mono text-xs" />
+                  </div>
+                  <div class="flex flex-col gap-1">
+                    <label class="font-medium text-slate-500">点击跳转 URL (`url`，可选)</label>
+                    <input v-model="cfg.notifications.bark.url" type="text" placeholder="留空则在 Bark 内查看正文" class="studio-input px-3 py-1.5 rounded-lg font-mono text-xs" />
                   </div>
                 </div>
               </div>
@@ -2443,6 +2570,45 @@ const cookiesStatus = reactive({
 })
 const cookiesPasteText = ref('')
 const cookiesSaving = ref(false)
+const barkShowUrl = ref(false)
+const barkTesting = ref(false)
+const barkLevelOptions = [
+  { value: 'active', label: 'active（默认亮屏）' },
+  { value: 'timeSensitive', label: 'timeSensitive（穿透专注）' },
+  { value: 'passive', label: 'passive（静默仅列表）' },
+  { value: 'critical', label: 'critical（重要警告）' },
+]
+const barkSoundOptions = [
+  { value: '', label: '系统默认铃声' },
+  { value: 'minuet', label: 'minuet（轻柔）' },
+  { value: 'anticipate', label: 'anticipate（待确认）' },
+  { value: 'alarm', label: 'alarm（警报）' },
+  { value: 'bell', label: 'bell' },
+  { value: 'birdsong', label: 'birdsong' },
+  { value: 'chime', label: 'chime' },
+  { value: 'glass', label: 'glass' },
+  { value: 'newmail', label: 'newmail' },
+  { value: 'paymentsuccess', label: 'paymentsuccess' },
+  { value: 'silence', label: 'silence（静音）' },
+]
+const DEFAULT_BARK_SETTINGS = {
+  enabled: false,
+  server_url: '',
+  device_key: '',
+  notify_on_complete: true,
+  notify_on_error: true,
+  notify_on_waiting_confirm: true,
+  group: 'VideoLingo',
+  is_archive: true,
+  icon: '',
+  url: '',
+  complete_level: 'active',
+  complete_sound: 'minuet',
+  waiting_level: 'timeSensitive',
+  waiting_sound: 'anticipate',
+  error_level: 'timeSensitive',
+  error_sound: 'alarm',
+}
 
 const wsState = reactive({
   video: {},
@@ -2553,6 +2719,8 @@ async function fetchConfig() {
     },
     cfg.elevenlabs_tts || {}
   )
+  cfg.notifications = Object.assign({}, cfg.notifications || {})
+  cfg.notifications.bark = Object.assign({}, DEFAULT_BARK_SETTINGS, cfg.notifications.bark || {})
   llmProfiles.value = data.profiles || {}
   customTermsText.value = data.custom_terms || ''
   Object.assign(voiceCatalogs, data.voice_catalogs || {})
@@ -2644,6 +2812,22 @@ async function saveAllConfig() {
     'elevenlabs_tts.stability': Number(cfg.elevenlabs_tts?.stability ?? 0.55),
     'elevenlabs_tts.similarity_boost': Number(cfg.elevenlabs_tts?.similarity_boost ?? 0.80),
     'elevenlabs_tts.style': Number(cfg.elevenlabs_tts?.style ?? 0.0),
+    'notifications.bark.enabled': Boolean(cfg.notifications?.bark?.enabled),
+    'notifications.bark.server_url': (cfg.notifications?.bark?.server_url || '').trim(),
+    'notifications.bark.device_key': (cfg.notifications?.bark?.device_key || '').trim(),
+    'notifications.bark.notify_on_complete': Boolean(cfg.notifications?.bark?.notify_on_complete ?? true),
+    'notifications.bark.notify_on_error': Boolean(cfg.notifications?.bark?.notify_on_error ?? true),
+    'notifications.bark.notify_on_waiting_confirm': Boolean(cfg.notifications?.bark?.notify_on_waiting_confirm ?? true),
+    'notifications.bark.group': (cfg.notifications?.bark?.group ?? 'VideoLingo').trim(),
+    'notifications.bark.is_archive': Boolean(cfg.notifications?.bark?.is_archive ?? true),
+    'notifications.bark.icon': (cfg.notifications?.bark?.icon || '').trim(),
+    'notifications.bark.url': (cfg.notifications?.bark?.url || '').trim(),
+    'notifications.bark.complete_level': cfg.notifications?.bark?.complete_level || 'active',
+    'notifications.bark.complete_sound': cfg.notifications?.bark?.complete_sound ?? 'minuet',
+    'notifications.bark.waiting_level': cfg.notifications?.bark?.waiting_level || 'timeSensitive',
+    'notifications.bark.waiting_sound': cfg.notifications?.bark?.waiting_sound ?? 'anticipate',
+    'notifications.bark.error_level': cfg.notifications?.bark?.error_level || 'timeSensitive',
+    'notifications.bark.error_sound': cfg.notifications?.bark?.error_sound ?? 'alarm',
   }
   const res = await fetch('/api/config', {
     method: 'POST',
@@ -2666,6 +2850,41 @@ async function saveAllConfig() {
   showToast('💾 配置已保存并同步到 config.yaml')
   fetchWorkspaceState(true)
   fetchBatchState()
+}
+
+async function sendBarkTest() {
+  const b = cfg.notifications?.bark || {}
+  if (!b.server_url?.trim()) {
+    showToast('⚠️ 请先填写 Bark 推送地址')
+    return
+  }
+  barkTesting.value = true
+  try {
+    const res = await fetch('/api/notifications/bark/test', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        server_url: b.server_url.trim(),
+        device_key: (b.device_key || '').trim(),
+        group: (b.group || 'VideoLingo').trim(),
+        level: b.complete_level || 'active',
+        sound: b.complete_sound ?? 'minuet',
+        is_archive: Boolean(b.is_archive ?? true),
+        icon: (b.icon || '').trim(),
+        url: (b.url || '').trim(),
+      }),
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      showToast(`❌ ${data.detail || 'Bark 测试推送失败'}`)
+      return
+    }
+    showToast(`✅ 测试推送已发送（${data.via === 'proxy' ? '代理' : '直连'} · ${data.endpoint_masked || ''}）`)
+  } catch (e) {
+    showToast(`❌ 测试推送请求异常: ${e.message || e}`)
+  } finally {
+    barkTesting.value = false
+  }
 }
 
 async function uploadCookiesFile(e) {

@@ -55,6 +55,15 @@ class _SensitiveQueryMaskFilter(logging.Filter):
 logging.getLogger("uvicorn.access").addFilter(_SensitiveQueryMaskFilter())
 
 from core.utils import load_key, update_key, get_ffmpeg_video_encoder, runtime_config_overrides
+from core.utils.bark_notifier import (
+    DEFAULT_BARK_CONFIG,
+    BARK_LEVEL_CHOICES,
+    BARK_SOUND_CHOICES,
+    notify_task_event,
+    send_bark_notification,
+    mask_bark_url,
+)
+from core.utils.mcp_audit import _sanitize_string as _audit_sanitize_string
 from core.utils.config_utils import CONFIG_PATH, yaml as ruamel_yaml, lock as config_lock
 from core.utils.onekeycleanup import cleanup
 from core.utils.cancel_utils import (
@@ -439,7 +448,197 @@ def _read_full_config() -> Dict[str, Any]:
         for dk, dv in el_defaults.items():
             if dk not in res["elevenlabs_tts"] or res["elevenlabs_tts"][dk] is None:
                 res["elevenlabs_tts"][dk] = dv
+    if not isinstance(res.get("notifications"), dict):
+        res["notifications"] = {}
+    bark_cfg = res["notifications"].get("bark")
+    if not isinstance(bark_cfg, dict):
+        res["notifications"]["bark"] = dict(DEFAULT_BARK_CONFIG)
+    else:
+        for dk, dv in DEFAULT_BARK_CONFIG.items():
+            if dk not in bark_cfg or bark_cfg[dk] is None:
+                bark_cfg[dk] = dv
     return res
+
+
+def _current_video_title_for_notify() -> str:
+    try:
+        title_path = os.path.join("output", "video_title.txt")
+        if os.path.exists(title_path):
+            with open(title_path, "r", encoding="utf-8") as f:
+                t = f.read().strip()
+                if t:
+                    return t
+    except Exception:
+        pass
+    try:
+        vid = _1_ytdlp.find_video_files()
+        if vid:
+            return os.path.basename(vid)
+    except Exception:
+        pass
+    return ""
+
+
+def _format_media_duration(raw_seconds: Any) -> str:
+    try:
+        total = int(round(float(raw_seconds)))
+    except Exception:
+        return ""
+    if total <= 0:
+        return ""
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h:02d}:{m:02d}:{s:02d}" if h > 0 else f"{m:02d}:{s:02d}"
+
+
+def _collect_notify_metadata(
+    *,
+    title: str = "",
+    source: str = "",
+    uploader: str = "",
+    duration: str = "",
+    resolution: str = "",
+    mode: str = "",
+    source_lang: str = "",
+    target_lang: str = "",
+    tts_method: str = "",
+    include_outputs: bool = False,
+    task_dir: str = "output",
+) -> Dict[str, Any]:
+    meta_dir = task_dir if (task_dir and os.path.isdir(task_dir)) else "output"
+    eff_title = str(title or "").strip()
+    eff_source = str(source or "").strip()
+    eff_uploader = str(uploader or "").strip()
+    eff_duration = str(duration or "").strip()
+    eff_resolution = str(resolution or "").strip()
+    eff_size = ""
+
+    meta_json_path = os.path.join(meta_dir, "video_meta.json")
+    if os.path.exists(meta_json_path):
+        try:
+            with open(meta_json_path, "r", encoding="utf-8") as mf:
+                mj = json.load(mf)
+            if isinstance(mj, dict):
+                eff_title = eff_title or str(mj.get("title") or "").strip()
+                eff_uploader = eff_uploader or str(mj.get("uploader") or "").strip()
+                if not eff_duration and mj.get("duration"):
+                    eff_duration = _format_media_duration(mj.get("duration"))
+                eff_source = eff_source or str(mj.get("url") or "").strip()
+        except Exception:
+            pass
+
+    if not eff_title:
+        title_path = os.path.join(meta_dir, "video_title.txt")
+        if os.path.exists(title_path):
+            try:
+                with open(title_path, "r", encoding="utf-8") as tf:
+                    eff_title = tf.read().strip()
+            except Exception:
+                pass
+
+    if not eff_source:
+        url_path = os.path.join(meta_dir, "youtube_url.txt")
+        if os.path.exists(url_path):
+            try:
+                with open(url_path, "r", encoding="utf-8") as uf:
+                    eff_source = uf.read().strip()
+            except Exception:
+                pass
+
+    video_file = None
+    try:
+        video_file = _1_ytdlp.find_video_files(meta_dir)
+    except Exception:
+        video_file = None
+    if video_file and os.path.exists(video_file):
+        eff_title = eff_title or os.path.basename(video_file)
+        eff_source = eff_source or os.path.basename(video_file)
+        vinfo = _get_video_info(video_file)
+        if isinstance(vinfo, dict):
+            res_val = str(vinfo.get("Resolution") or "").strip()
+            if res_val and "N/A" not in res_val:
+                eff_resolution = res_val
+            eff_size = str(vinfo.get("Size") or "").strip()
+            dur_val = str(vinfo.get("Duration") or "").strip()
+            if dur_val:
+                eff_duration = eff_duration or dur_val
+
+    mode_labels = {
+        "dub_video": "字幕+配音",
+        "sub_video": "字幕视频",
+        "sub_only": "仅字幕",
+        "download": "下载媒体",
+        "subtitle_only": "仅下载字幕",
+        "burn_only": "字幕烧录",
+        "subtitle": "字幕流水线",
+        "dubbing": "配音流水线",
+    }
+    mode_text = mode_labels.get(str(mode or "").strip(), str(mode or "").strip())
+
+    src_l = str(source_lang or "").strip()
+    tgt_l = str(target_lang or "").strip()
+    try:
+        if not src_l:
+            src_l = str(load_key("whisper.language") or "").strip()
+        if not tgt_l:
+            tgt_l = str(load_key("target_language") or "").strip()
+    except Exception:
+        pass
+    lang_text = f"{src_l}→{tgt_l}" if (src_l and tgt_l) else (tgt_l or src_l)
+
+    tts_val = str(tts_method or "").strip()
+    if not tts_val and mode not in ("sub_only", "sub_video", "download", "subtitle_only", "burn_only", "subtitle"):
+        try:
+            tts_val = str(load_key("tts_method") or "").strip()
+        except Exception:
+            pass
+
+    outputs: List[str] = []
+    if include_outputs:
+        for fname in ("output_dub.mp4", "output_sub.mp4", "src_trans.srt", "youtube_subtitle.srt", "youtube_subtitle.vtt"):
+            if os.path.exists(os.path.join(meta_dir, fname)):
+                outputs.append(fname)
+
+    return {
+        "title": eff_title,
+        "uploader": eff_uploader,
+        "duration": eff_duration,
+        "resolution": eff_resolution,
+        "size": eff_size,
+        "source": eff_source,
+        "mode": mode_text,
+        "lang": lang_text,
+        "tts": tts_val,
+        "outputs": outputs,
+    }
+
+
+def _extract_error_context(exc: Exception, step_name: str = "", sub_step: str = "") -> tuple:
+    s1 = str(step_name or "").strip()
+    s2 = str(sub_step or "").strip()
+    if s1 and s2 and s2 not in s1:
+        failed_step = f"{s1}（{s2}）"
+    else:
+        failed_step = s1 or s2
+    error_type = type(exc).__name__
+    raw_msg = str(exc or "").strip()
+    if len(raw_msg) < 12:
+        hints = []
+        try:
+            for ln in reversed(list(LOG_BUFFER)):
+                txt = str(ln or "").strip()
+                if txt and any(k in txt.lower() for k in ("error", "exception", "failed", "traceback", "失败", "异常", "拦截")):
+                    hints.append(txt)
+                    if len(hints) >= 2:
+                        break
+        except Exception:
+            pass
+        if hints:
+            joined_hints = " | ".join(reversed(hints))
+            raw_msg = f"{raw_msg} | {joined_hints}" if raw_msg else joined_hints
+    if not raw_msg:
+        raw_msg = "未返回具体错误描述，请查看后端控制台日志"
+    return failed_step, error_type, _audit_sanitize_string(raw_msg, max_chars=450)
 
 
 def _get_engine_default_voices(tts_method: str, ignore_overrides: bool = False) -> tuple:
@@ -566,11 +765,12 @@ def _get_video_info(file_path: str) -> Optional[Dict[str, str]]:
             "-show_format",
             abs_path,
         ]
-        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8")
+        result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", timeout=5)
         if result.returncode != 0:
             return None
         data = json.loads(result.stdout)
         streams = data.get("streams", [])
+        fmt = data.get("format", {}) if isinstance(data.get("format"), dict) else {}
         v_stream = next((s for s in streams if s.get("codec_type") == "video"), {})
         a_stream = next((s for s in streams if s.get("codec_type") == "audio"), {})
         return {
@@ -579,6 +779,7 @@ def _get_video_info(file_path: str) -> Optional[Dict[str, str]]:
             "AudioCodec": a_stream.get("codec_name", "N/A"),
             "Resolution": f"{v_stream.get('width', 'N/A')}x{v_stream.get('height', 'N/A')}",
             "PixelFormat": v_stream.get("pix_fmt", "N/A"),
+            "Duration": _format_media_duration(fmt.get("duration") or v_stream.get("duration")),
             "Size": f"{os.path.getsize(file_path) / (1024 * 1024):.1f} MB",
         }
     except Exception:
@@ -889,46 +1090,9 @@ def _save_normalized_cookies(raw_text: str, clear_browser: bool = False) -> Dict
 def _get_cookies_status() -> Dict[str, Any]:
     configured_path = str(load_key("youtube.cookies_path") or "").strip()
     target_file = configured_path if (configured_path and os.path.exists(configured_path)) else COOKIES_FILE_PATH
-    file_exists = os.path.exists(target_file) and os.path.getsize(target_file) > 0
-
-    cookie_count = 0
-    yt_cookie_count = 0
-    has_auth_cookie = False
-    updated_at = ""
-    size_bytes = 0
-    auth_names = {
-        "SAPISID",
-        "__Secure-3PAPISID",
-        "__Secure-1PAPISID",
-        "SID",
-        "__Secure-3PSID",
-        "__Secure-1PSID",
-        "LOGIN_INFO",
-    }
-
-    if file_exists:
-        try:
-            st = os.stat(target_file)
-            size_bytes = st.st_size
-            updated_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
-            with open(target_file, "r", encoding="utf-8", errors="ignore") as f:
-                for ln in f:
-                    s = ln.strip()
-                    if not s or (s.startswith("#") and not s.startswith("#HttpOnly_")):
-                        continue
-                    if s.startswith("#HttpOnly_"):
-                        s = s[len("#HttpOnly_"):]
-                    parts = s.split("\t")
-                    if len(parts) >= 7:
-                        cookie_count += 1
-                        dom = parts[0].lower()
-                        cname = parts[5].strip()
-                        if "youtube.com" in dom or "google.com" in dom or "googlevideo.com" in dom:
-                            yt_cookie_count += 1
-                        if cname in auth_names and parts[6].strip():
-                            has_auth_cookie = True
-        except Exception:
-            pass
+    info = _1_ytdlp.inspect_youtube_cookiefile(target_file)
+    file_exists = info["file_exists"]
+    has_auth_cookie = info["has_auth_cookie"]
 
     browser = ""
     try:
@@ -936,22 +1100,28 @@ def _get_cookies_status() -> Dict[str, Any]:
     except Exception:
         browser = ""
 
-    if file_exists:
+    if file_exists and has_auth_cookie:
         effective_mode = "file"
     elif browser:
         effective_mode = "browser"
+    elif file_exists:
+        effective_mode = "file"
     else:
         effective_mode = "none"
 
     return {
         "effective_mode": effective_mode,
         "file_exists": file_exists,
-        "file_path": target_file if file_exists else COOKIES_FILE_PATH,
-        "size_bytes": size_bytes,
-        "updated_at": updated_at,
-        "cookie_count": cookie_count,
-        "yt_cookie_count": yt_cookie_count,
+        "file_path": info["file_path"] if file_exists else COOKIES_FILE_PATH,
+        "size_bytes": info["size_bytes"],
+        "updated_at": info["updated_at"],
+        "cookie_count": info["cookie_count"],
+        "yt_cookie_count": info["yt_cookie_count"],
         "has_auth_cookie": has_auth_cookie,
+        "has_login_info": info["has_login_info"],
+        "has_sapisid": info["has_sapisid"],
+        "file_valid_for_youtube": has_auth_cookie,
+        "auth_issue": info["auth_issue"],
         "cookies_from_browser": browser,
     }
 
@@ -1431,6 +1601,60 @@ def delete_cookies():
     }
 
 
+class BarkTestPayload(BaseModel):
+    server_url: Optional[str] = None
+    device_key: Optional[str] = None
+    group: Optional[str] = None
+    level: Optional[str] = None
+    sound: Optional[str] = None
+    is_archive: Optional[bool] = None
+    icon: Optional[str] = None
+    url: Optional[str] = None
+
+
+@app.post("/api/notifications/bark/test")
+def test_bark_notification(payload: BarkTestPayload = BarkTestPayload()):
+    override: Dict[str, Any] = {}
+    if payload.server_url is not None:
+        override["server_url"] = payload.server_url
+    if payload.device_key is not None:
+        override["device_key"] = payload.device_key
+    if payload.group is not None:
+        override["group"] = payload.group
+    if payload.is_archive is not None:
+        override["is_archive"] = payload.is_archive
+    if payload.icon is not None:
+        override["icon"] = payload.icon
+    if payload.url is not None:
+        override["url"] = payload.url
+    if payload.level is not None:
+        override["complete_level"] = payload.level
+    if payload.sound is not None:
+        override["complete_sound"] = payload.sound
+
+    res = send_bark_notification(
+        title="🔔 VideoLingo Q 测试通知",
+        subtitle="Bark 推送连通性验证",
+        body="如果你在 iPhone 上看到这条消息，说明任务完成与异常推送已配置成功。",
+        level=payload.level,
+        sound=payload.sound,
+        config_override=override,
+        timeout=10.0,
+    )
+    if not res.get("ok"):
+        code = 400 if res.get("status_code") == 0 and not res.get("via") else 502
+        raise HTTPException(
+            status_code=code,
+            detail=f"Bark 测试推送失败 ({res.get('endpoint_masked') or '未配置'}): {res.get('message')}",
+        )
+    return {
+        "status": "ok",
+        "message": res.get("message", "success"),
+        "via": res.get("via", ""),
+        "endpoint_masked": res.get("endpoint_masked", ""),
+    }
+
+
 # =====================================================================
 # API Endpoints: Workspace Live State
 # =====================================================================
@@ -1597,6 +1821,7 @@ def download_youtube(payload: YoutubeDownloadPayload):
         raise HTTPException(status_code=409, detail="当前已有任务正在运行")
 
     def _worker():
+        task_started_at = time.time()
         with STATE.lock:
             STATE.start_task(
                 stage="download",
@@ -1622,6 +1847,7 @@ def download_youtube(payload: YoutubeDownloadPayload):
             STATE.step_name = "正在检测并下载 YouTube 官方字幕..."
             STATE.sub_step = "正在探测原片 CC 字幕或自动生成字幕轨道..."
             sub_path, sub_type = _1_ytdlp.download_subtitle_ytdlp(url)
+            video_title = _current_video_title_for_notify() or url
             if sub_path:
                 save_youtube_url(url)
                 lang = load_key("whisper.language")
@@ -1631,14 +1857,59 @@ def download_youtube(payload: YoutubeDownloadPayload):
                 use_subtitle_file(sub_path, lang)
                 STATE.percent = 100.0
                 STATE.toast = f"🎉 已成功下载并应用官方字幕 ({sub_type})，已自动跳过 WhisperX！"
+                notify_task_event(
+                    "complete",
+                    "字幕下载" if payload.subtitle_only else "视频下载",
+                    title_text=video_title,
+                    detail=f"已获取官方字幕 ({sub_type})，后续可跳过 WhisperX。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        title=video_title,
+                        source=url,
+                        resolution=f"{payload.resolution}p" if not payload.subtitle_only else "",
+                        mode="subtitle_only" if payload.subtitle_only else "download",
+                        include_outputs=True,
+                    ),
+                )
             else:
                 STATE.percent = 100.0
                 STATE.toast = "✅ 视频下载完成（未检测到英文字幕，后续将使用 WhisperX 转录）"
+                notify_task_event(
+                    "complete",
+                    "字幕下载" if payload.subtitle_only else "视频下载",
+                    title_text=video_title,
+                    detail="未检测到英文字幕，后续将使用 WhisperX 转录。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        title=video_title,
+                        source=url,
+                        resolution=f"{payload.resolution}p" if not payload.subtitle_only else "",
+                        mode="subtitle_only" if payload.subtitle_only else "download",
+                        include_outputs=True,
+                    ),
+                )
         except (InterruptedError, TaskCancelledError):
             STATE.toast = "⏹️ 视频下载任务已手动停止"
         except Exception as e:
             traceback.print_exc()
             STATE.error = str(e)
+            failed_step, err_type, err_detail = _extract_error_context(e, STATE.step_name, STATE.sub_step)
+            err_meta = _collect_notify_metadata(
+                source=payload.url.strip(),
+                resolution=f"{payload.resolution}p" if not payload.subtitle_only else "",
+                mode="subtitle_only" if payload.subtitle_only else "download",
+            )
+            err_meta["failed_step"] = failed_step
+            err_meta["error_type"] = err_type
+            notify_task_event(
+                "error",
+                "字幕下载" if payload.subtitle_only else "视频下载",
+                title_text=err_meta.get("title") or payload.url.strip(),
+                detail=err_detail,
+                error_detail=err_detail,
+                elapsed_sec=time.time() - task_started_at,
+                metadata=err_meta,
+            )
         finally:
             if "BATCH_MANAGER" in globals():
                 BATCH_MANAGER.sync_from_studio_if_loaded()
@@ -1731,6 +2002,7 @@ def start_subtitle_pipeline(burn_only: bool = False):
         raise HTTPException(status_code=409, detail="当前已有任务正在运行")
 
     def _worker():
+        task_started_at = time.time()
         with STATE.lock:
             STATE.start_task(
                 stage="subtitle",
@@ -1747,6 +2019,14 @@ def start_subtitle_pipeline(burn_only: bool = False):
                 _7_sub_into_vid.merge_subtitles_to_video()
                 STATE.percent = 100.0
                 STATE.toast = "🎉 字幕烧录完成！"
+                notify_task_event(
+                    "complete",
+                    "字幕烧录",
+                    title_text=_current_video_title_for_notify(),
+                    detail="双语字幕视频 (output_sub.mp4) 已烧录完成。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(mode="burn_only", include_outputs=True),
+                )
                 return
 
             if not os.path.exists(_2_CLEANED_CHUNKS):
@@ -1810,11 +2090,32 @@ def start_subtitle_pipeline(burn_only: bool = False):
 
             STATE.percent = 100.0
             STATE.toast = "🎉 字幕翻译与生成全部完成！"
+            notify_task_event(
+                "complete",
+                "字幕生成",
+                title_text=_current_video_title_for_notify(),
+                detail="字幕翻译与生成全部完成" + ("（已自动烧录 output_sub.mp4）" if os.path.exists(SUB_VIDEO) else "。"),
+                elapsed_sec=time.time() - task_started_at,
+                metadata=_collect_notify_metadata(mode="subtitle", include_outputs=True),
+            )
         except (InterruptedError, TaskCancelledError):
             STATE.toast = "⏹️ 字幕任务已手动停止，已完成步骤缓存已保留"
         except Exception as e:
             traceback.print_exc()
             STATE.error = str(e)
+            failed_step, err_type, err_detail = _extract_error_context(e, STATE.step_name, STATE.sub_step)
+            err_meta = _collect_notify_metadata(mode="burn_only" if burn_only else "subtitle")
+            err_meta["failed_step"] = failed_step
+            err_meta["error_type"] = err_type
+            notify_task_event(
+                "error",
+                "字幕烧录" if burn_only else "字幕生成",
+                title_text=err_meta.get("title") or "",
+                detail=err_detail,
+                error_detail=err_detail,
+                elapsed_sec=time.time() - task_started_at,
+                metadata=err_meta,
+            )
         finally:
             if "BATCH_MANAGER" in globals():
                 BATCH_MANAGER.sync_from_studio_if_loaded()
@@ -1891,6 +2192,7 @@ def start_dubbing_pipeline(force_continue: bool = False):
         STATE.speaker_review_confirmed = True
 
     def _worker():
+        task_started_at = time.time()
         with STATE.lock:
             STATE.start_task(
                 stage="dubbing",
@@ -1960,6 +2262,14 @@ def start_dubbing_pipeline(force_continue: bool = False):
             if pause_before_dub and not STATE.speaker_review_confirmed:
                 STATE.percent = 50.0
                 STATE.toast = "⏸️ 已完成说话人识别，请确认角色性别与音色后点击「确认说话人并继续配音」"
+                notify_task_event(
+                    "waiting_confirm",
+                    "配音说话人确认",
+                    title_text=_current_video_title_for_notify(),
+                    detail="已完成说话人识别，请确认角色性别与音色后继续配音合成。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(mode="dubbing"),
+                )
                 return
 
             STATE.step_index = 2
@@ -1993,11 +2303,32 @@ def start_dubbing_pipeline(force_continue: bool = False):
             _12_dub_to_vid.merge_video_audio()
             STATE.percent = 100.0
             STATE.toast = "🎉 多角色配音视频合成完成！"
+            notify_task_event(
+                "complete",
+                "配音合成",
+                title_text=_current_video_title_for_notify(),
+                detail="多角色配音视频 (output_dub.mp4) 合成完成。",
+                elapsed_sec=time.time() - task_started_at,
+                metadata=_collect_notify_metadata(mode="dubbing", include_outputs=True),
+            )
         except (InterruptedError, TaskCancelledError):
             STATE.toast = "⏹️ 配音任务已手动停止，已生成片段缓存已保留"
         except Exception as e:
             traceback.print_exc()
             STATE.error = str(e)
+            failed_step, err_type, err_detail = _extract_error_context(e, STATE.step_name, STATE.sub_step)
+            err_meta = _collect_notify_metadata(mode="dubbing")
+            err_meta["failed_step"] = failed_step
+            err_meta["error_type"] = err_type
+            notify_task_event(
+                "error",
+                "配音合成",
+                title_text=err_meta.get("title") or "",
+                detail=err_detail,
+                error_detail=err_detail,
+                elapsed_sec=time.time() - task_started_at,
+                metadata=err_meta,
+            )
         finally:
             cfg_stack.close()
             if "BATCH_MANAGER" in globals():
@@ -2697,7 +3028,7 @@ class BatchQueueManager:
                     }
                     if proxies and proxies.get("http"):
                         ydl_opts["proxy"] = proxies["http"]
-                    _1_ytdlp._add_cookies_options(ydl_opts)
+                    _1_ytdlp._add_cookies_options(ydl_opts, url=url)
                     info = _1_ytdlp.extract_info_ytdlp(url, ydl_opts=ydl_opts)
                     if info:
                         title = info.get("title") or title
@@ -2924,7 +3255,9 @@ class BatchQueueManager:
         STATE.sub_step = sub_step
         STATE.percent = pct
 
-    def _execute_single_task(self, t: Dict[str, Any]):
+    def _execute_single_task(self, t: Dict[str, Any], notify_complete: bool = False) -> str:
+        task_started_at = time.time()
+        final_status = "paused"
         tid = t["id"]
         task_dir = self.get_task_dir(tid)
         os.makedirs(task_dir, exist_ok=True)
@@ -3053,7 +3386,29 @@ class BatchQueueManager:
                     t["current_step"] = "✅ 双语 SRT 字幕生成完成"
                     t["updated_at"] = self._now_str()
                     self._save()
-                return
+                final_status = "completed"
+                if notify_complete:
+                    notify_task_event(
+                        "complete",
+                        "批量单任务",
+                        title_text=str(t.get("title") or t["id"]),
+                        detail="双语 SRT 字幕生成完成。",
+                        elapsed_sec=time.time() - task_started_at,
+                        metadata=_collect_notify_metadata(
+                            title=str(t.get("title") or ""),
+                            source=str(t.get("url") or ""),
+                            uploader=str(t.get("uploader") or ""),
+                            duration=str(t.get("duration_str") or ""),
+                            resolution=str(t.get("resolution") or ""),
+                            mode=mode,
+                            source_lang=str(t.get("source_lang") or ""),
+                            target_lang=str(t.get("target_lang") or ""),
+                            tts_method=str(t.get("tts_method") or ""),
+                            include_outputs=True,
+                            task_dir=task_dir,
+                        ),
+                    )
+                return final_status
 
             if self.stop_requested or STATE.stop_requested:
                 raise InterruptedError("任务已被手动暂停")
@@ -3074,7 +3429,29 @@ class BatchQueueManager:
                     t["current_step"] = "✅ 字幕压制视频合成完成"
                     t["updated_at"] = self._now_str()
                     self._save()
-                return
+                final_status = "completed"
+                if notify_complete:
+                    notify_task_event(
+                        "complete",
+                        "批量单任务",
+                        title_text=str(t.get("title") or t["id"]),
+                        detail="字幕压制视频 (output_sub.mp4) 合成完成。",
+                        elapsed_sec=time.time() - task_started_at,
+                        metadata=_collect_notify_metadata(
+                            title=str(t.get("title") or ""),
+                            source=str(t.get("url") or ""),
+                            uploader=str(t.get("uploader") or ""),
+                            duration=str(t.get("duration_str") or ""),
+                            resolution=str(t.get("resolution") or ""),
+                            mode=mode,
+                            source_lang=str(t.get("source_lang") or ""),
+                            target_lang=str(t.get("target_lang") or ""),
+                            tts_method=str(t.get("tts_method") or ""),
+                            include_outputs=True,
+                            task_dir=task_dir,
+                        ),
+                    )
+                return final_status
 
             if self.stop_requested or STATE.stop_requested:
                 raise InterruptedError("任务已被手动暂停")
@@ -3127,7 +3504,27 @@ class BatchQueueManager:
                     t["updated_at"] = self._now_str()
                     self._save()
                 STATE.toast = f"⏸️ 任务《{t.get('title') or t['id']}》已挂起等待确认说话人，队列继续执行下一任务"
-                return
+                final_status = "waiting_review"
+                notify_task_event(
+                    "waiting_confirm",
+                    "批量任务说话人确认",
+                    title_text=str(t.get("title") or t["id"]),
+                    detail="已挂起等待确认角色性别与音色，可载入工作台确认。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        title=str(t.get("title") or ""),
+                        source=str(t.get("url") or ""),
+                        uploader=str(t.get("uploader") or ""),
+                        duration=str(t.get("duration_str") or ""),
+                        resolution=str(t.get("resolution") or ""),
+                        mode=mode,
+                        source_lang=str(t.get("source_lang") or ""),
+                        target_lang=str(t.get("target_lang") or ""),
+                        tts_method=str(t.get("tts_method") or ""),
+                        task_dir=task_dir,
+                    ),
+                )
+                return final_status
 
             if self.stop_requested or STATE.stop_requested:
                 raise InterruptedError("任务已被手动暂停")
@@ -3170,6 +3567,28 @@ class BatchQueueManager:
                 t["error_msg"] = ""
                 t["updated_at"] = self._now_str()
                 self._save()
+            final_status = "completed"
+            if notify_complete:
+                notify_task_event(
+                    "complete",
+                    "批量单任务",
+                    title_text=str(t.get("title") or t["id"]),
+                    detail="字幕与多角色配音成片 (output_dub.mp4) 全部完成。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        title=str(t.get("title") or ""),
+                        source=str(t.get("url") or ""),
+                        uploader=str(t.get("uploader") or ""),
+                        duration=str(t.get("duration_str") or ""),
+                        resolution=str(t.get("resolution") or ""),
+                        mode=mode,
+                        source_lang=str(t.get("source_lang") or ""),
+                        target_lang=str(t.get("target_lang") or ""),
+                        tts_method=str(t.get("tts_method") or ""),
+                        include_outputs=True,
+                        task_dir=task_dir,
+                    ),
+                )
 
         except (InterruptedError, TaskCancelledError):
             _copy_workspace_files("output", task_dir, clear_dst=True)
@@ -3182,21 +3601,50 @@ class BatchQueueManager:
                 t["error_msg"] = ""
                 t["updated_at"] = self._now_str()
                 self._save()
+            final_status = "paused"
         except Exception as e:
             traceback.print_exc()
             _copy_workspace_files("output", task_dir, clear_dst=True)
+            failed_step, err_type, err_detail = _extract_error_context(
+                e, str(t.get("current_step") or STATE.step_name), STATE.sub_step
+            )
             with self.lock:
                 t["status"] = "error"
                 t["error_msg"] = str(e)
                 t["current_step"] = f"❌ 异常中断 ({t.get('current_step', '')})"
                 t["updated_at"] = self._now_str()
                 self._save()
+            final_status = "error"
+            err_meta = _collect_notify_metadata(
+                title=str(t.get("title") or ""),
+                source=str(t.get("url") or ""),
+                uploader=str(t.get("uploader") or ""),
+                duration=str(t.get("duration_str") or ""),
+                resolution=str(t.get("resolution") or ""),
+                mode=mode,
+                source_lang=str(t.get("source_lang") or ""),
+                target_lang=str(t.get("target_lang") or ""),
+                tts_method=str(t.get("tts_method") or ""),
+                task_dir=task_dir,
+            )
+            err_meta["failed_step"] = failed_step
+            err_meta["error_type"] = err_type
+            notify_task_event(
+                "error",
+                "批量任务",
+                title_text=err_meta.get("title") or str(t.get("title") or t["id"]),
+                detail=err_detail,
+                error_detail=err_detail,
+                elapsed_sec=time.time() - task_started_at,
+                metadata=err_meta,
+            )
         finally:
             cfg_stack.close()
             with self.lock:
                 if self.active_task_id == tid:
                     self.active_task_id = None
                 self._save()
+        return final_status
 
     def start_queue(self, single_task_id: Optional[str] = None, from_scratch: bool = False):
         if STATE.running or self.running:
@@ -3206,6 +3654,8 @@ class BatchQueueManager:
             self.reset_task_checkpoint(single_task_id)
 
         def _queue_worker():
+            queue_started_at = time.time()
+            run_counts = {"completed": 0, "waiting_review": 0, "error": 0}
             reset_task_cancel()
             with self.lock:
                 self.running = True
@@ -3226,7 +3676,7 @@ class BatchQueueManager:
                     if t:
                         if t["status"] == "waiting_review":
                             t["speaker_confirmed"] = True
-                        self._execute_single_task(t)
+                        self._execute_single_task(t, notify_complete=True)
                 else:
                     while not self.stop_requested and not STATE.stop_requested:
                         # Pick next runnable task in current queue order
@@ -3242,13 +3692,29 @@ class BatchQueueManager:
                         if not next_task:
                             break
 
-                        self._execute_single_task(next_task)
+                        st = self._execute_single_task(next_task, notify_complete=False)
+                        if st in run_counts:
+                            run_counts[st] += 1
 
                         if self.stop_requested or STATE.stop_requested:
                             break
                         if self.pause_after_current:
                             STATE.toast = "⏸️ 当前视频已处理完毕，批量队列已按计划暂停"
                             break
+
+                    total_done = run_counts["completed"] + run_counts["waiting_review"] + run_counts["error"]
+                    if not self.stop_requested and not STATE.stop_requested and total_done > 0:
+                        summary_detail = (
+                            f"成功 {run_counts['completed']} · 待确认 {run_counts['waiting_review']} · 失败 {run_counts['error']}"
+                            + ("（已按计划暂停）" if self.pause_after_current else "")
+                        )
+                        notify_task_event(
+                            "complete",
+                            "批量队列汇总",
+                            title_text=f"共处理 {total_done} 个视频",
+                            detail=summary_detail,
+                            elapsed_sec=time.time() - queue_started_at,
+                        )
 
                 if not self.stop_requested and not STATE.stop_requested and not self.pause_after_current:
                     STATE.percent = 100.0
@@ -3688,6 +4154,7 @@ def start_one_shot_pipeline(payload: OneShotProcessPayload):
             raise HTTPException(status_code=400, detail="请提供视频 url 或 local_file_path，或先在工作台加载视频")
 
     def _one_shot_worker():
+        task_started_at = time.time()
         mode = payload.mode if payload.mode in ("dub_video", "sub_video", "sub_only") else "dub_video"
         total_steps = 5 if mode == "sub_only" else (6 if mode == "sub_video" else 10)
 
@@ -3795,6 +4262,22 @@ def start_one_shot_pipeline(payload: OneShotProcessPayload):
             if mode == "sub_only":
                 STATE.percent = 100.0
                 STATE.toast = "🎉 双语字幕全部生成完成！"
+                notify_task_event(
+                    "complete",
+                    "一键字幕生成",
+                    title_text=_current_video_title_for_notify(),
+                    detail="双语字幕 SRT 文件全部生成完成。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        source=str(payload.url or payload.local_file_path or ""),
+                        resolution=f"{payload.resolution}p" if payload.url else "",
+                        mode=mode,
+                        source_lang=str(payload.source_lang or ""),
+                        target_lang=str(payload.target_lang or ""),
+                        tts_method=str(payload.tts_method or ""),
+                        include_outputs=True,
+                    ),
+                )
                 return
 
             if not os.path.exists(SUB_VIDEO):
@@ -3808,6 +4291,22 @@ def start_one_shot_pipeline(payload: OneShotProcessPayload):
             if mode == "sub_video":
                 STATE.percent = 100.0
                 STATE.toast = "🎉 带字幕视频 (output_sub.mp4) 烧录完成！"
+                notify_task_event(
+                    "complete",
+                    "一键字幕视频",
+                    title_text=_current_video_title_for_notify(),
+                    detail="带双语字幕视频 (output_sub.mp4) 烧录完成。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        source=str(payload.url or payload.local_file_path or ""),
+                        resolution=f"{payload.resolution}p" if payload.url else "",
+                        mode=mode,
+                        source_lang=str(payload.source_lang or ""),
+                        target_lang=str(payload.target_lang or ""),
+                        tts_method=str(payload.tts_method or ""),
+                        include_outputs=True,
+                    ),
+                )
                 return
 
             # Stage C: Dubbing Pipeline
@@ -3851,6 +4350,21 @@ def start_one_shot_pipeline(payload: OneShotProcessPayload):
             if payload.pause_before_dub and not STATE.speaker_review_confirmed:
                 STATE.percent = 80.0
                 STATE.toast = "⏸️ 已完成说话人识别，等待确认角色性别与音色后继续合成配音"
+                notify_task_event(
+                    "waiting_confirm",
+                    "一键处理说话人确认",
+                    title_text=_current_video_title_for_notify(),
+                    detail="已完成说话人识别，等待确认角色性别与音色后继续合成配音。",
+                    elapsed_sec=time.time() - task_started_at,
+                    metadata=_collect_notify_metadata(
+                        source=str(payload.url or payload.local_file_path or ""),
+                        resolution=f"{payload.resolution}p" if payload.url else "",
+                        mode=mode,
+                        source_lang=str(payload.source_lang or ""),
+                        target_lang=str(payload.target_lang or ""),
+                        tts_method=str(payload.tts_method or ""),
+                    ),
+                )
                 return
 
             STATE.step_index = 8
@@ -3877,11 +4391,47 @@ def start_one_shot_pipeline(payload: OneShotProcessPayload):
             _12_dub_to_vid.merge_video_audio()
             STATE.percent = 100.0
             STATE.toast = "🎉 一键全自动字幕翻译与多角色配音视频合成完成！"
+            notify_task_event(
+                "complete",
+                "一键全自动配音",
+                title_text=_current_video_title_for_notify(),
+                detail="双语字幕翻译与多角色配音成片 (output_dub.mp4) 全部完成。",
+                elapsed_sec=time.time() - task_started_at,
+                metadata=_collect_notify_metadata(
+                    source=str(payload.url or payload.local_file_path or ""),
+                    resolution=f"{payload.resolution}p" if payload.url else "",
+                    mode=mode,
+                    source_lang=str(payload.source_lang or ""),
+                    target_lang=str(payload.target_lang or ""),
+                    tts_method=str(payload.tts_method or ""),
+                    include_outputs=True,
+                ),
+            )
         except (InterruptedError, TaskCancelledError):
             STATE.toast = "⏹️ 一键处理任务已手动停止，已完成步骤缓存已保留"
         except Exception as e:
             traceback.print_exc()
             STATE.error = str(e)
+            failed_step, err_type, err_detail = _extract_error_context(e, STATE.step_name, STATE.sub_step)
+            err_meta = _collect_notify_metadata(
+                source=str(payload.url or payload.local_file_path or ""),
+                resolution=f"{payload.resolution}p" if payload.url else "",
+                mode=mode,
+                source_lang=str(payload.source_lang or ""),
+                target_lang=str(payload.target_lang or ""),
+                tts_method=str(payload.tts_method or ""),
+            )
+            err_meta["failed_step"] = failed_step
+            err_meta["error_type"] = err_type
+            notify_task_event(
+                "error",
+                "一键全自动处理",
+                title_text=err_meta.get("title") or str(payload.url or payload.local_file_path or ""),
+                detail=err_detail,
+                error_detail=err_detail,
+                elapsed_sec=time.time() - task_started_at,
+                metadata=err_meta,
+            )
         finally:
             cfg_stack.close()
             if "BATCH_MANAGER" in globals():

@@ -366,6 +366,10 @@ MCP_TOOLS: List[Dict[str, Any]] = [
             "'youtube.cookies_from_browser'（浏览器自动提取 Cookie，如 'chrome'/'edge'/'safari'/'firefox'/''）、"
             "'doubao_tts.male_voice'、'doubao_tts.female_voice'、'elevenlabs_tts.api_key'、'elevenlabs_tts.model_id'、"
             "'elevenlabs_tts.male_voice'、'elevenlabs_tts.female_voice'、'edge_tts.male_voice'、'edge_tts.female_voice'、"
+            "'notifications.bark.enabled'（Bark 推送开关，bool）、'notifications.bark.server_url'（Bark 服务器地址，审计日志自动脱敏）、"
+            "'notifications.bark.device_key'（Bark 设备 Key，走 POST /push，审计日志自动脱敏）、"
+            "'notifications.bark.notify_on_complete'、'notifications.bark.notify_on_error'、'notifications.bark.notify_on_waiting_confirm'、"
+            "'notifications.bark.group'、'notifications.bark.is_archive'、'notifications.bark.icon'、'notifications.bark.url'、"
             "'max_workers'（并发数）等。"
         ),
         "inputSchema": {

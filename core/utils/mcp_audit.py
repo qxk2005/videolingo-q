@@ -53,6 +53,9 @@ _SENSITIVE_EXACT_KEYS = {
     "credential",
     "credentials",
     "private_key",
+    "bark_url",
+    "device_key",
+    "push_key",
 }
 
 _SENSITIVE_KEY_SUFFIXES = (
@@ -81,6 +84,7 @@ _INLINE_SECRET_PATTERNS = [
     re.compile(r"\b(sk-[A-Za-z0-9_\-]{10,})\b"),
     re.compile(r"\b(xi-[A-Za-z0-9_\-]{10,})\b"),
     re.compile(r"\b(hf_[A-Za-z0-9]{10,})\b"),
+    re.compile(r"(https?://[^/\s'\"]*bark[^/\s'\"]*/)([^\s'\"?#]*[A-Za-z0-9_\-]{16,}[^\s'\"?#]*)", re.IGNORECASE),
 ]
 
 _READ_ONLY_TOOLS = {
@@ -112,6 +116,8 @@ def _is_sensitive_key(key: Any) -> bool:
         return False
     if raw in _SENSITIVE_EXACT_KEYS or leaf in _SENSITIVE_EXACT_KEYS:
         return True
+    if raw.endswith("bark.server_url"):
+        return True
     if any(leaf.endswith(sfx) for sfx in _SENSITIVE_KEY_SUFFIXES):
         return True
     return False
@@ -127,7 +133,7 @@ def _sanitize_string(val: str, max_chars: int = MAX_STRING_VALUE_CHARS) -> str:
     if re.search(r"(?:^|;\s*)(?:SID|SAPISID|__Secure-[13]PSID|LOGIN_INFO)=", s):
         return REDACTED_PLACEHOLDER
     for pat in _INLINE_SECRET_PATTERNS:
-        if pat.pattern.startswith("(Bearer"):
+        if pat.pattern.startswith("(Bearer") or pat.pattern.startswith("(https?://"):
             s = pat.sub(r"\1" + REDACTED_PLACEHOLDER, s)
         else:
             s = pat.sub(REDACTED_PLACEHOLDER, s)

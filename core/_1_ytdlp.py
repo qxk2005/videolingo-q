@@ -7,6 +7,8 @@ import subprocess
 import tempfile
 from core.utils import *
 from core.utils.cancel_utils import check_task_cancelled, register_cancellable_process
+from contextlib import contextmanager
+from urllib.parse import urlparse
 import base64
 import hashlib
 import time
@@ -269,17 +271,181 @@ def sanitize_filename(filename):
     # Use default name if filename is empty
     return filename if filename else 'video'
 
-def _add_cookies_options(ydl_opts):
-    cookies_path = load_key("youtube.cookies_path")
-    if cookies_path and os.path.exists(cookies_path) and os.path.getsize(cookies_path) > 0:
-        ydl_opts["cookiefile"] = str(cookies_path)
-    else:
+_APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+_YOUTUBE_AUTH_SAPISID_NAMES = {"SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"}
+
+
+def _is_youtube_url(url):
+    if not url:
+        return True
+    raw = str(url).strip()
+    if not raw:
+        return True
+    try:
+        parsed = urlparse(raw if "://" in raw else f"https://{raw}")
+        host = (parsed.hostname or "").lower().lstrip(".")
+    except Exception:
+        host = ""
+    if host:
+        return (
+            host == "youtu.be"
+            or host == "youtube.com"
+            or host.endswith(".youtube.com")
+            or host == "youtube-nocookie.com"
+            or host.endswith(".youtube-nocookie.com")
+        )
+    low = raw.lower()
+    return "youtube.com" in low or "youtu.be" in low or "youtube-nocookie.com" in low
+
+
+def _is_youtube_auth_error(err_text):
+    if not err_text:
+        return False
+    norm = str(err_text).replace("\u2019", "'").replace("\u2018", "'").lower()
+    if any(
+        phrase in norm
+        for phrase in (
+            "confirm you're not a bot",
+            "sign in to confirm",
+            "login_required",
+            "cookies are no longer valid",
+            "use --cookies-from-browser or --cookies",
+        )
+    ):
+        return True
+    if "sign in" in norm and any(k in norm for k in ("youtube", "bot", "cookies")):
+        return True
+    return False
+
+
+def _resolve_cookiefile_path(cookies_path):
+    raw = str(cookies_path or "").strip()
+    if not raw:
+        return ""
+    if os.path.exists(raw):
+        return raw
+    if not os.path.isabs(raw):
+        alt = os.path.join(_APP_ROOT, raw)
+        if os.path.exists(alt):
+            return alt
+    return raw
+
+
+def inspect_youtube_cookiefile(cookies_path, now=None):
+    now_ts = time.time() if now is None else float(now)
+    target_path = _resolve_cookiefile_path(cookies_path)
+    file_exists = bool(target_path and os.path.isfile(target_path) and os.path.getsize(target_path) > 0)
+
+    size_bytes = 0
+    updated_at = ""
+    cookie_count = 0
+    yt_cookie_count = 0
+    has_login_info = False
+    has_sapisid = False
+    auth_issue = ""
+
+    if file_exists:
         try:
-            cookies_from_browser = str(load_key("youtube.cookies_from_browser") or "").strip()
-            if cookies_from_browser:
-                ydl_opts["cookiesfrombrowser"] = (cookies_from_browser,)
-        except Exception:
-            pass
+            st = os.stat(target_path)
+            size_bytes = st.st_size
+            updated_at = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(st.st_mtime))
+            with open(target_path, "r", encoding="utf-8", errors="ignore") as f:
+                for ln in f:
+                    s = ln.strip()
+                    if not s or (s.startswith("#") and not s.startswith("#HttpOnly_")):
+                        continue
+                    if s.startswith("#HttpOnly_"):
+                        s = s[len("#HttpOnly_"):]
+                    parts = s.split("\t")
+                    if len(parts) < 7:
+                        continue
+                    domain = parts[0].strip()
+                    dom_low = domain.lower()
+                    exp_raw = parts[4].strip()
+                    cname = parts[5].strip()
+                    value = "\t".join(parts[6:]).strip()
+                    cookie_count += 1
+                    if "youtube.com" in dom_low or "google.com" in dom_low or "googlevideo.com" in dom_low:
+                        yt_cookie_count += 1
+                    if not cname or not value:
+                        continue
+                    expired = False
+                    if exp_raw:
+                        try:
+                            exp_val = int(float(exp_raw))
+                            if exp_val > 0 and exp_val <= now_ts:
+                                expired = True
+                        except Exception:
+                            expired = False
+                    if expired:
+                        continue
+                    if dom_low.lstrip(".") in ("youtube.com", "www.youtube.com"):
+                        if cname == "LOGIN_INFO":
+                            has_login_info = True
+                        elif cname in _YOUTUBE_AUTH_SAPISID_NAMES:
+                            has_sapisid = True
+        except Exception as e:
+            auth_issue = f"读取 Cookie 文件失败: {e}"
+
+        if not auth_issue:
+            if cookie_count == 0:
+                auth_issue = "Cookie 文件中未解析到有效 Netscape Cookie 条目"
+            elif not has_login_info:
+                auth_issue = "Cookie 文件缺少有效的 LOGIN_INFO（可能已被 YouTube 轮换失效或导出不完整）"
+            elif not has_sapisid:
+                auth_issue = "Cookie 文件缺少有效的 SAPISID / __Secure-3PAPISID 登录凭证"
+
+    has_auth_cookie = bool(has_login_info and has_sapisid)
+    return {
+        "file_exists": file_exists,
+        "file_path": target_path,
+        "size_bytes": size_bytes,
+        "updated_at": updated_at,
+        "cookie_count": cookie_count,
+        "yt_cookie_count": yt_cookie_count,
+        "has_login_info": has_login_info,
+        "has_sapisid": has_sapisid,
+        "has_auth_cookie": has_auth_cookie,
+        "auth_issue": auth_issue,
+    }
+
+
+def _add_cookies_options(ydl_opts, url=None, prefer_browser=False):
+    try:
+        cookies_path = str(load_key("youtube.cookies_path") or "").strip()
+    except Exception:
+        cookies_path = ""
+    try:
+        cookies_from_browser = str(load_key("youtube.cookies_from_browser") or "").strip()
+    except Exception:
+        cookies_from_browser = ""
+
+    if prefer_browser and cookies_from_browser:
+        ydl_opts.pop("cookiefile", None)
+        ydl_opts["cookiesfrombrowser"] = (cookies_from_browser,)
+    elif cookies_path:
+        resolved_path = _resolve_cookiefile_path(cookies_path)
+        if os.path.exists(resolved_path) and os.path.getsize(resolved_path) > 0:
+            if url is None or _is_youtube_url(url):
+                info = inspect_youtube_cookiefile(resolved_path)
+                if info["has_auth_cookie"]:
+                    ydl_opts["cookiefile"] = info["file_path"]
+                elif cookies_from_browser:
+                    rprint(
+                        f"[yellow]⚠️ {info['auth_issue']}（{cookies_path}），"
+                        f"已自动回退到浏览器 Cookie ({cookies_from_browser})。[/yellow]"
+                    )
+                    ydl_opts.pop("cookiefile", None)
+                    ydl_opts["cookiesfrombrowser"] = (cookies_from_browser,)
+                else:
+                    rprint(f"[yellow]⚠️ {info['auth_issue']}（{cookies_path}），继续尝试使用该文件。[/yellow]")
+                    ydl_opts["cookiefile"] = info["file_path"]
+            else:
+                ydl_opts["cookiefile"] = resolved_path
+        elif cookies_from_browser:
+            ydl_opts["cookiesfrombrowser"] = (cookies_from_browser,)
+    elif cookies_from_browser:
+        ydl_opts["cookiesfrombrowser"] = (cookies_from_browser,)
 
     if "proxy" not in ydl_opts:
         try:
@@ -297,7 +463,6 @@ def _add_cookies_options(ydl_opts):
     # Forcing legacy 'web'/'mweb' clients triggers YouTube GVS PO Token blocks and downgrades streams to format 18 (360p).
     # Letting modern yt-dlp negotiate its built-in default clients (tv_samsung / visionos / m3u8 + deno EJS) unlocks full 1080p/4K & Premium streams.
 
-_APP_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 _YTDLP_VENV_DIR = os.path.join(_APP_ROOT, ".ytdlp_venv")
 _YTDLP_WORKER_SCRIPT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "_ytdlp_worker.py")
 _YTDLP_UPDATE_TTL_SEC = 12 * 3600
@@ -502,25 +667,116 @@ def _run_ytdlp_in_subprocess(python_bin, mode, url, ydl_opts):
                 pass
 
 
+@contextmanager
+def _isolated_cookiefile_opts(opts):
+    """Copy cookiefile to a temp path so yt-dlp never overwrites the user's source file."""
+    prepared = dict(opts or {})
+    tmp_cookie = ""
+    cookiefile = prepared.get("cookiefile")
+    if cookiefile and isinstance(cookiefile, str) and os.path.isfile(cookiefile):
+        fd, tmp_cookie = tempfile.mkstemp(prefix="ytdlp_cookie_", suffix=".txt")
+        os.close(fd)
+        shutil.copy2(cookiefile, tmp_cookie)
+        prepared["cookiefile"] = tmp_cookie
+    try:
+        yield prepared
+    finally:
+        if tmp_cookie and os.path.exists(tmp_cookie):
+            try:
+                os.remove(tmp_cookie)
+            except Exception:
+                pass
+
+
+def _format_browser_cookie_error(err, opts):
+    msg = str(err)
+    low = msg.lower()
+    if (
+        opts
+        and opts.get("cookiesfrombrowser")
+        and "could not find" in low
+        and "cookies database" in low
+    ):
+        hint = (
+            "提示：当前进程无法读取浏览器 Cookie 数据库，常见原因是："
+            "1) 当前命令在受限沙盒（如 Codex 沙盒终端）中直接运行，被 macOS 拦截读取浏览器目录；"
+            "2) 所选浏览器未安装或未登录 YouTube。"
+            "解决方案：① 通过 VideoLingo MCP 工具（videolingo_load_media / videolingo_one_shot_process）走有权限的本地后端 127.0.0.1:8502 执行；"
+            "② 重新从已登录 YouTube 的浏览器导出包含 LOGIN_INFO 的 Cookie-Editor JSON 并上传到 output/youtube_cookies.txt。"
+        )
+        if hint not in msg:
+            return f"{msg}\n{hint}"
+    return msg
+
+
+def _run_with_browser_cookie_fallback(url, opts, runner):
+    try:
+        return runner(opts)
+    except Exception as e:
+        try:
+            browser = str(load_key("youtube.cookies_from_browser") or "").strip()
+        except Exception:
+            browser = ""
+        if (
+            opts.get("cookiefile")
+            and not opts.get("cookiesfrombrowser")
+            and _is_youtube_url(url)
+            and _is_youtube_auth_error(str(e))
+            and browser
+        ):
+            rprint(
+                f"[yellow]⚠️ 使用 cookiefile 访问 YouTube 被登录/人机验证拦截，"
+                f"正在自动回退到浏览器 Cookie ({browser}) 重试...[/yellow]"
+            )
+            fallback_opts = dict(opts)
+            fallback_opts.pop("cookiefile", None)
+            fallback_opts["cookiesfrombrowser"] = (browser,)
+            try:
+                return runner(fallback_opts)
+            except Exception as fallback_err:
+                formatted_fb = _format_browser_cookie_error(fallback_err, fallback_opts)
+                raise RuntimeError(
+                    f"使用 cookiefile 失败（{e}）；已自动回退到浏览器 Cookie ({browser}) 重试，仍失败（{formatted_fb}）"
+                ) from fallback_err
+        formatted = _format_browser_cookie_error(e, opts)
+        if formatted != str(e):
+            raise RuntimeError(formatted) from e
+        raise
+
+
 def extract_info_ytdlp(url, ydl_opts=None):
     opts = dict(ydl_opts or {})
     py_bin = _ensure_ytdlp_python()
     if py_bin:
-        return _run_ytdlp_in_subprocess(py_bin, "extract_info", url, opts)
+        return _run_with_browser_cookie_fallback(
+            url, opts, lambda o: _run_ytdlp_in_subprocess(py_bin, "extract_info", url, o)
+        )
     from yt_dlp import YoutubeDL
-    with YoutubeDL(opts) as ydl:
-        return ydl.extract_info(url, download=False)
+
+    def _run_local(o):
+        with _isolated_cookiefile_opts(o) as safe_opts:
+            with YoutubeDL(safe_opts) as ydl:
+                return ydl.extract_info(url, download=False)
+
+    return _run_with_browser_cookie_fallback(url, opts, _run_local)
 
 
 def run_ytdlp_download(url, ydl_opts):
     opts = dict(ydl_opts or {})
     py_bin = _ensure_ytdlp_python()
     if py_bin:
-        _run_ytdlp_in_subprocess(py_bin, "download", url, opts)
+        _run_with_browser_cookie_fallback(
+            url, opts, lambda o: _run_ytdlp_in_subprocess(py_bin, "download", url, o)
+        )
         return
     from yt_dlp import YoutubeDL
-    with YoutubeDL(opts) as ydl:
-        ydl.download([url])
+
+    def _run_local(o):
+        with _isolated_cookiefile_opts(o) as safe_opts:
+            with YoutubeDL(safe_opts) as ydl:
+                ydl.download([url])
+
+    _run_with_browser_cookie_fallback(url, opts, _run_local)
 
 
 def update_ytdlp(force=False):
@@ -552,6 +808,20 @@ def update_ytdlp(force=False):
     from yt_dlp import YoutubeDL
     return YoutubeDL
 
+def _save_video_meta_json(save_path, info, url):
+    try:
+        meta = {
+            "title": str(info.get("title") or "").strip(),
+            "uploader": str(info.get("uploader") or info.get("channel") or "").strip(),
+            "duration": info.get("duration"),
+            "url": str(url or "").strip(),
+        }
+        with open(os.path.join(save_path, "video_meta.json"), "w", encoding="utf-8") as mf:
+            json.dump(meta, mf, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 def download_video_ytdlp(url, save_path='output', resolution='1080'):
     os.makedirs(save_path, exist_ok=True)
     # Check/update yt-dlp (prefer isolated Python 3.11+ runtime)
@@ -580,18 +850,19 @@ def download_video_ytdlp(url, save_path='output', resolution='1080'):
     if ffmpeg_path:
         ydl_opts['ffmpeg_location'] = ffmpeg_path
 
-    _add_cookies_options(ydl_opts)
+    _add_cookies_options(ydl_opts, url=url)
 
     # Fetch and save metadata (title and cover) first
     try:
         ydl_opts_info = {'skip_download': True, 'noplaylist': True, 'nocheckcertificate': True}
-        _add_cookies_options(ydl_opts_info)
+        _add_cookies_options(ydl_opts_info, url=url)
         info = extract_info_ytdlp(url, ydl_opts_info)
         title = info.get('title', 'video')
         thumbnail_url = info.get('thumbnail')
 
         with open(os.path.join(save_path, 'video_title.txt'), 'w', encoding='utf-8') as f:
             f.write(title)
+        _save_video_meta_json(save_path, info, url)
 
         if thumbnail_url:
             import requests
@@ -601,7 +872,7 @@ def download_video_ytdlp(url, save_path='output', resolution='1080'):
                     f.write(res.content)
     except Exception as e:
         print(f"Warning: Failed to fetch metadata in download_video: {e}")
-        if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
+        if _is_youtube_auth_error(str(e)):
             rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
 
     try:
@@ -616,7 +887,7 @@ def download_video_ytdlp(url, save_path='output', resolution='1080'):
             update_ytdlp(force=True)
             run_ytdlp_download(url, ydl_opts)
         else:
-            if "confirm you're not a bot" in err_text or "Sign in" in err_text:
+            if _is_youtube_auth_error(err_text):
                 rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
             raise e
     
@@ -680,8 +951,15 @@ def download_subtitle_from_youtube_transcript_api(url, save_path='output'):
             return None, None
 
     cookies_path = load_key("youtube.cookies_path")
-    if cookies_path and not os.path.exists(cookies_path):
-        cookies_path = None
+    if cookies_path:
+        cookie_info = inspect_youtube_cookiefile(cookies_path)
+        if not cookie_info["file_exists"]:
+            cookies_path = None
+        elif not cookie_info["has_auth_cookie"]:
+            rprint(f"[yellow]⚠️ [youtube-transcript-api] 跳过无效 Cookie 文件: {cookie_info['auth_issue']}[/yellow]")
+            cookies_path = None
+        else:
+            cookies_path = cookie_info["file_path"]
 
     try:
         import requests
@@ -763,13 +1041,13 @@ def download_subtitle_ytdlp(url, save_path='output'):
         'noplaylist': True,
         'nocheckcertificate': True,
     }
-    _add_cookies_options(ydl_opts_info)
+    _add_cookies_options(ydl_opts_info, url=url)
         
     try:
         info = extract_info_ytdlp(url, ydl_opts_info)
     except Exception as e:
         rprint(f"[red]Failed to extract video info: {e}[/red]")
-        if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
+        if _is_youtube_auth_error(str(e)):
             rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
         return None, "extract_failed"
 
@@ -780,6 +1058,7 @@ def download_subtitle_ytdlp(url, save_path='output'):
         
         with open(os.path.join(save_path, 'video_title.txt'), 'w', encoding='utf-8') as f:
             f.write(title)
+        _save_video_meta_json(save_path, info, url)
             
         if thumbnail_url:
             import requests
@@ -865,7 +1144,7 @@ def download_subtitle_ytdlp(url, save_path='output'):
     if ffmpeg_path:
         ydl_opts_download['ffmpeg_location'] = ffmpeg_path
 
-    _add_cookies_options(ydl_opts_download)
+    _add_cookies_options(ydl_opts_download, url=url)
 
     # Clean existing temp subtitle files to avoid collision
     for f in glob.glob(f"{save_path}/youtube_subtitle.*"):
@@ -878,7 +1157,7 @@ def download_subtitle_ytdlp(url, save_path='output'):
         run_ytdlp_download(url, ydl_opts_download)
     except Exception as e:
         rprint(f"[red]Failed to download subtitle: {e}[/red]")
-        if "confirm you're not a bot" in str(e) or "Sign in" in str(e):
+        if _is_youtube_auth_error(str(e)):
             rprint("[bold yellow]💡 提示: YouTube 触发了人机验证拦截。您可以在 config.yaml 中配置 'youtube.cookies_from_browser' (如 'chrome') 自动读取浏览器 cookies，或者配置 'cookies_path'。[/bold yellow]")
         return None, "download_failed"
 
