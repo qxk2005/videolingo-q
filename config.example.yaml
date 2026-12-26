@@ -236,3 +236,11 @@ notifications:
     waiting_sound: 'anticipate'
     error_level: 'timeSensitive'
     error_sound: 'alarm'
+
+# Remote control relay for iPhone app (VideoLingo Remote via Cloudflare Worker)
+remote_relay:
+  enabled: false
+  worker_url: ''
+  access_token: ''
+  room_id: 'default'
+  auto_deep_link_bark: true

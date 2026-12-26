@@ -1,0 +1,15 @@
+name = "videolingo-remote-relay"
+main = "src/index.ts"
+compatibility_date = "2025-03-01"
+
+[[durable_objects.bindings]]
+name = "RELAY_ROOM"
+class_name = "RelayRoom"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["RelayRoom"]
+
+# 请勿在此文件中硬编码 RELAY_TOKEN！
+# 部署时请运行：npx wrangler secret put RELAY_TOKEN
+# 本地调试请在 .dev.vars（已被 .gitignore 忽略）中设置：RELAY_TOKEN=...

@@ -261,6 +261,7 @@ def send_bark_notification(
     *,
     level: Optional[str] = None,
     sound: Optional[str] = None,
+    url: Optional[str] = None,
     copy_text: str = "",
     config_override: Optional[Dict[str, Any]] = None,
     timeout: float = 10.0,
@@ -293,6 +294,7 @@ def send_bark_notification(
 
     eff_level = level if level is not None else cfg.get("complete_level", "active")
     eff_sound = sound if sound is not None else cfg.get("complete_sound", "")
+    eff_url = url if url is not None else cfg.get("url", "")
     payload = build_bark_payload(
         title=title,
         body=body,
@@ -302,7 +304,7 @@ def send_bark_notification(
         sound=eff_sound,
         is_archive=cfg.get("is_archive", True),
         icon=cfg.get("icon", ""),
-        url=cfg.get("url", ""),
+        url=eff_url,
         copy_text=copy_text,
     )
     if device_key:
@@ -478,6 +480,23 @@ def notify_task_event(
     level = cfg.get(level_key, "active")
     sound = cfg.get(sound_key, "")
 
+    auto_url: Optional[str] = None
+    if not str(cfg.get("url") or "").strip():
+        try:
+            relay_cfg = load_key("remote_relay", ignore_overrides=True)
+            if isinstance(relay_cfg, dict):
+                relay_enabled = _to_bool(relay_cfg.get("enabled"), False)
+                auto_deep_link = _to_bool(relay_cfg.get("auto_deep_link_bark"), True)
+                if relay_enabled and auto_deep_link:
+                    if event == "waiting_confirm":
+                        auto_url = "videolingoremote://open?stage=dubbing"
+                    elif event == "error":
+                        auto_url = "videolingoremote://open?tab=logs"
+                    else:
+                        auto_url = "videolingoremote://open"
+        except Exception:
+            auto_url = None
+
     def _run():
         try:
             res = send_bark_notification(
@@ -486,6 +505,7 @@ def notify_task_event(
                 subtitle=notif_subtitle,
                 level=level,
                 sound=sound,
+                url=auto_url,
                 copy_text=copy_text,
                 config_override=cfg,
             )

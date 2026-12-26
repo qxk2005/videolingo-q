@@ -1,0 +1,450 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		7B6EC20C5E0948DA61D13A66 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 953C73B9C09E35A59E2292EC /* Assets.xcassets */; };
+		76EA72597D7CC30A92F2C0E3 /* VideoLingoRemoteApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 97465C16623D9CC06C01C6ED /* VideoLingoRemoteApp.swift */; };
+		F8342C5887C3FA4A437A1C03 /* RelayConfig.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1A57CF3A8B8057125381F5A /* RelayConfig.swift */; };
+		7196BD8B14560598E59DBACD /* WorkspaceState.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C165902B83CF25EFF07E859 /* WorkspaceState.swift */; };
+		D7634F88C6DFA2687C7047C1 /* RelayProtocol.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2523DF4A74C7FEB6CBE19F0 /* RelayProtocol.swift */; };
+		99BD6C99C65CED3D746317B2 /* KeychainStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = C26CD45F3F265A8CEF0056F8 /* KeychainStore.swift */; };
+		FD2CD15F6E9362749171F0EB /* AudioClipPlayer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36D23D67083103CC6366E2D3 /* AudioClipPlayer.swift */; };
+		87735D07466E6DB9C6ED31A1 /* RelayClient.swift in Sources */ = {isa = PBXBuildFile; fileRef = 83746C47A732C8C054610F5A /* RelayClient.swift */; };
+		DE08D8F03D1095E9D775ABC7 /* RootTabView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 10738E59070DC6ACC5BC4AC2 /* RootTabView.swift */; };
+		46DEA5673CFB5686CFBA017E /* StudioDashboardView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 408FE588C9CBBF8EE5308B08 /* StudioDashboardView.swift */; };
+		49FDEA15E9E90F8D231CEFD1 /* StageDownloadView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D7E28EFC539C15C042388237 /* StageDownloadView.swift */; };
+		B5253B657480E2661821A701 /* StageSubtitleView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2C2898518B0584339EE8E33 /* StageSubtitleView.swift */; };
+		94C1159673172340F7F18146 /* StageDubbingView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2485D990E7D12123C1BB93C8 /* StageDubbingView.swift */; };
+		AE81FDC0A7FF8977848C04AC /* OneShotSheetView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B996490362799FD56CA106FA /* OneShotSheetView.swift */; };
+		80478956B29D5FEAD189D5A6 /* LiveLogsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A0B3845793B37F7B89C6211F /* LiveLogsView.swift */; };
+		2A67E2F4D24C0272230A3E23 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7065BB8B13A5E2A5FC2047AF /* SettingsView.swift */; };
+		F8020014DBB67206F84E5A61 /* QRScannerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E3D8A79A76B0C87D5C9C1E4 /* QRScannerView.swift */; };
+		326103C4CEC7BBCBC0EB18D5 /* RelayProtocolTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 336B28C899DFC50B530E7251 /* RelayProtocolTests.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		C543068548BBAC1AC438513C /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = C9F45524962D088FBA96DA08;
+			remoteInfo = VideoLingoRemote;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		D9730C12B890D116AC692E1F /* VideoLingoRemote.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = VideoLingoRemote.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		AC603BF7E2B08C9B4FFBF819 /* VideoLingoRemoteTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VideoLingoRemoteTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		953C73B9C09E35A59E2292EC /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		AAE9BA85C649EAC333E7A1A0 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		97465C16623D9CC06C01C6ED /* VideoLingoRemoteApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VideoLingoRemoteApp.swift; sourceTree = "<group>"; };
+		A1A57CF3A8B8057125381F5A /* RelayConfig.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayConfig.swift; sourceTree = "<group>"; };
+		3C165902B83CF25EFF07E859 /* WorkspaceState.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceState.swift; sourceTree = "<group>"; };
+		C2523DF4A74C7FEB6CBE19F0 /* RelayProtocol.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayProtocol.swift; sourceTree = "<group>"; };
+		C26CD45F3F265A8CEF0056F8 /* KeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStore.swift; sourceTree = "<group>"; };
+		36D23D67083103CC6366E2D3 /* AudioClipPlayer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioClipPlayer.swift; sourceTree = "<group>"; };
+		83746C47A732C8C054610F5A /* RelayClient.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayClient.swift; sourceTree = "<group>"; };
+		10738E59070DC6ACC5BC4AC2 /* RootTabView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RootTabView.swift; sourceTree = "<group>"; };
+		408FE588C9CBBF8EE5308B08 /* StudioDashboardView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StudioDashboardView.swift; sourceTree = "<group>"; };
+		D7E28EFC539C15C042388237 /* StageDownloadView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageDownloadView.swift; sourceTree = "<group>"; };
+		A2C2898518B0584339EE8E33 /* StageSubtitleView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageSubtitleView.swift; sourceTree = "<group>"; };
+		2485D990E7D12123C1BB93C8 /* StageDubbingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StageDubbingView.swift; sourceTree = "<group>"; };
+		B996490362799FD56CA106FA /* OneShotSheetView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OneShotSheetView.swift; sourceTree = "<group>"; };
+		A0B3845793B37F7B89C6211F /* LiveLogsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LiveLogsView.swift; sourceTree = "<group>"; };
+		7065BB8B13A5E2A5FC2047AF /* SettingsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SettingsView.swift; sourceTree = "<group>"; };
+		2E3D8A79A76B0C87D5C9C1E4 /* QRScannerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = QRScannerView.swift; sourceTree = "<group>"; };
+		336B28C899DFC50B530E7251 /* RelayProtocolTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RelayProtocolTests.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		61D85E48ABD4C58BF0072A49 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		9BD897F0A7DC24ECB53342F3 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		3C9D7F1ECE6B1C2C05B9A223 = {
+			isa = PBXGroup;
+			children = (
+				FDBDEEC77EA1DB023A30F615 /* VideoLingoRemote */,
+				616A58DA5262901E63F04149 /* VideoLingoRemoteTests */,
+				5ADE8A4128725EB9150C196B /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		FDBDEEC77EA1DB023A30F615 /* VideoLingoRemote */ = {
+			isa = PBXGroup;
+			children = (
+				953C73B9C09E35A59E2292EC,
+				AAE9BA85C649EAC333E7A1A0,
+				97465C16623D9CC06C01C6ED,
+				A74CCDBE20791B628DB62C8F,
+				8791359D02BE9AE7B526FAA0,
+				B958EECD3F56713F03D1E117,
+			);
+			path = VideoLingoRemote;
+			sourceTree = "<group>";
+		};
+		A74CCDBE20791B628DB62C8F /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				A1A57CF3A8B8057125381F5A,
+				3C165902B83CF25EFF07E859,
+				C2523DF4A74C7FEB6CBE19F0,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+		8791359D02BE9AE7B526FAA0 /* Services */ = {
+			isa = PBXGroup;
+			children = (
+				C26CD45F3F265A8CEF0056F8,
+				36D23D67083103CC6366E2D3,
+				83746C47A732C8C054610F5A,
+			);
+			path = Services;
+			sourceTree = "<group>";
+		};
+		B958EECD3F56713F03D1E117 /* Views */ = {
+			isa = PBXGroup;
+			children = (
+				10738E59070DC6ACC5BC4AC2,
+				408FE588C9CBBF8EE5308B08,
+				D7E28EFC539C15C042388237,
+				A2C2898518B0584339EE8E33,
+				2485D990E7D12123C1BB93C8,
+				B996490362799FD56CA106FA,
+				A0B3845793B37F7B89C6211F,
+				7065BB8B13A5E2A5FC2047AF,
+				2E3D8A79A76B0C87D5C9C1E4,
+			);
+			path = Views;
+			sourceTree = "<group>";
+		};
+		616A58DA5262901E63F04149 /* VideoLingoRemoteTests */ = {
+			isa = PBXGroup;
+			children = (
+				336B28C899DFC50B530E7251,
+			);
+			path = VideoLingoRemoteTests;
+			sourceTree = "<group>";
+		};
+		5ADE8A4128725EB9150C196B /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D9730C12B890D116AC692E1F /* VideoLingoRemote.app */,
+				AC603BF7E2B08C9B4FFBF819 /* VideoLingoRemoteTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		C9F45524962D088FBA96DA08 /* VideoLingoRemote */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 167DB007BBECE054C32556F9 /* Build configuration list for PBXNativeTarget "VideoLingoRemote" */;
+			buildPhases = (
+				AD7F4DA0D2B5600DAD6CC1D4 /* Sources */,
+				61D85E48ABD4C58BF0072A49 /* Frameworks */,
+				1D1DCE0D308435F6082AAF5E /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VideoLingoRemote;
+			productName = VideoLingoRemote;
+			productReference = D9730C12B890D116AC692E1F /* VideoLingoRemote.app */;
+			productType = "com.apple.product-type.application";
+		};
+		385F6D1BD8E774F956FF142E /* VideoLingoRemoteTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = D677344363170A9F583FCA60 /* Build configuration list for PBXNativeTarget "VideoLingoRemoteTests" */;
+			buildPhases = (
+				C2C867FEB507DB914C2126B0 /* Sources */,
+				9BD897F0A7DC24ECB53342F3 /* Frameworks */,
+				4C1C9CA0B2757DBC822D263B /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				3D81FA4A300A8BB4E4693108 /* PBXTargetDependency */,
+			);
+			name = VideoLingoRemoteTests;
+			productName = VideoLingoRemoteTests;
+			productReference = AC603BF7E2B08C9B4FFBF819 /* VideoLingoRemoteTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		16EEAF57BAFC2A41CAB7C99A /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 1600;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					C9F45524962D088FBA96DA08 = {
+						CreatedOnToolsVersion = 16.0;
+					};
+					385F6D1BD8E774F956FF142E = {
+						CreatedOnToolsVersion = 16.0;
+						TestTargetID = C9F45524962D088FBA96DA08;
+					};
+				};
+			};
+			buildConfigurationList = ABB93FBCC15575B117D00B01 /* Build configuration list for PBXProject "VideoLingoRemote" */;
+			compatibilityVersion = "Xcode 14.0";
+			developmentRegion = zh-Hans;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				"zh-Hans",
+				Base,
+			);
+			mainGroup = 3C9D7F1ECE6B1C2C05B9A223;
+			productRefGroup = 5ADE8A4128725EB9150C196B /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				C9F45524962D088FBA96DA08 /* VideoLingoRemote */,
+				385F6D1BD8E774F956FF142E /* VideoLingoRemoteTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		1D1DCE0D308435F6082AAF5E /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				7B6EC20C5E0948DA61D13A66 /* Assets.xcassets in Resources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		4C1C9CA0B2757DBC822D263B /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AD7F4DA0D2B5600DAD6CC1D4 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				76EA72597D7CC30A92F2C0E3 /* VideoLingoRemoteApp.swift in Sources */,
+				F8342C5887C3FA4A437A1C03 /* RelayConfig.swift in Sources */,
+				7196BD8B14560598E59DBACD /* WorkspaceState.swift in Sources */,
+				D7634F88C6DFA2687C7047C1 /* RelayProtocol.swift in Sources */,
+				99BD6C99C65CED3D746317B2 /* KeychainStore.swift in Sources */,
+				FD2CD15F6E9362749171F0EB /* AudioClipPlayer.swift in Sources */,
+				87735D07466E6DB9C6ED31A1 /* RelayClient.swift in Sources */,
+				DE08D8F03D1095E9D775ABC7 /* RootTabView.swift in Sources */,
+				46DEA5673CFB5686CFBA017E /* StudioDashboardView.swift in Sources */,
+				49FDEA15E9E90F8D231CEFD1 /* StageDownloadView.swift in Sources */,
+				B5253B657480E2661821A701 /* StageSubtitleView.swift in Sources */,
+				94C1159673172340F7F18146 /* StageDubbingView.swift in Sources */,
+				AE81FDC0A7FF8977848C04AC /* OneShotSheetView.swift in Sources */,
+				80478956B29D5FEAD189D5A6 /* LiveLogsView.swift in Sources */,
+				2A67E2F4D24C0272230A3E23 /* SettingsView.swift in Sources */,
+				F8020014DBB67206F84E5A61 /* QRScannerView.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		C2C867FEB507DB914C2126B0 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				326103C4CEC7BBCBC0EB18D5 /* RelayProtocolTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		3D81FA4A300A8BB4E4693108 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = C9F45524962D088FBA96DA08 /* VideoLingoRemote */;
+			targetProxy = C543068548BBAC1AC438513C /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		DA925284BA893A0B7CD58824 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+			};
+			name = Debug;
+		};
+		DE0782D262A66EE774C897C3 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		7371A6B6FA3DC61535FF98BB /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 35AMNH67V8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoLingoRemote/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.qxk2005.videolingo.remote;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		5D7977E946686638EB4B0BD7 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 35AMNH67V8;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = VideoLingoRemote/Info.plist;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.qxk2005.videolingo.remote;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SUPPORTED_PLATFORMS = "iphoneos iphonesimulator";
+				SUPPORTS_MACCATALYST = NO;
+				SWIFT_EMIT_LOC_STRINGS = YES;
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		640B26C23A6E466E596B316C /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 35AMNH67V8;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.qxk2005.videolingo.remote.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoLingoRemote.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/VideoLingoRemote";
+			};
+			name = Debug;
+		};
+		8DA32134C823EE697DE739E6 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				CODE_SIGN_STYLE = Automatic;
+				CURRENT_PROJECT_VERSION = 2;
+				DEVELOPMENT_TEAM = 35AMNH67V8;
+				GENERATE_INFOPLIST_FILE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MARKETING_VERSION = 1.0.0;
+				PRODUCT_BUNDLE_IDENTIFIER = com.qxk2005.videolingo.remote.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SWIFT_VERSION = 5.0;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VideoLingoRemote.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/VideoLingoRemote";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		ABB93FBCC15575B117D00B01 /* Build configuration list for PBXProject "VideoLingoRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				DA925284BA893A0B7CD58824 /* Debug */,
+				DE0782D262A66EE774C897C3 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		167DB007BBECE054C32556F9 /* Build configuration list for PBXNativeTarget "VideoLingoRemote" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				7371A6B6FA3DC61535FF98BB /* Debug */,
+				5D7977E946686638EB4B0BD7 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		D677344363170A9F583FCA60 /* Build configuration list for PBXNativeTarget "VideoLingoRemoteTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				640B26C23A6E466E596B316C /* Debug */,
+				8DA32134C823EE697DE739E6 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+	};
+	rootObject = 16EEAF57BAFC2A41CAB7C99A /* Project object */;
+}

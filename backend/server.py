@@ -63,6 +63,16 @@ from core.utils.bark_notifier import (
     send_bark_notification,
     mask_bark_url,
 )
+from backend.remote_bridge import (
+    DEFAULT_REMOTE_RELAY_CONFIG,
+    RemoteRelayBridge,
+    build_pairing_uri,
+    generate_access_token,
+    generate_pairing_qr_svg,
+    get_remote_relay_config,
+    normalize_worker_url,
+    sync_token_to_cloudflare_worker,
+)
 from core.utils.mcp_audit import _sanitize_string as _audit_sanitize_string
 from core.utils.config_utils import CONFIG_PATH, yaml as ruamel_yaml, lock as config_lock
 from core.utils.onekeycleanup import cleanup
@@ -457,6 +467,13 @@ def _read_full_config() -> Dict[str, Any]:
         for dk, dv in DEFAULT_BARK_CONFIG.items():
             if dk not in bark_cfg or bark_cfg[dk] is None:
                 bark_cfg[dk] = dv
+    relay_cfg = res.get("remote_relay")
+    if not isinstance(relay_cfg, dict):
+        res["remote_relay"] = dict(DEFAULT_REMOTE_RELAY_CONFIG)
+    else:
+        for dk, dv in DEFAULT_REMOTE_RELAY_CONFIG.items():
+            if dk not in relay_cfg or relay_cfg[dk] is None:
+                relay_cfg[dk] = dv
     return res
 
 
@@ -1190,6 +1207,9 @@ def update_config(payload: ConfigUpdatePayload):
             if (synced_n > 0 or old_tts_method != new_tts_method) and "BATCH_MANAGER" in globals():
                 BATCH_MANAGER.sync_from_studio_if_loaded(speaker_confirmed=STATE.speaker_review_confirmed)
 
+    if any(k == "remote_relay" or k.startswith("remote_relay.") for k in (payload.updates or {})) and "REMOTE_BRIDGE" in globals():
+        REMOTE_BRIDGE.reload_config()
+
     cookies_status = _get_cookies_status()
     return {
         "status": "ok",
@@ -1653,6 +1673,245 @@ def test_bark_notification(payload: BarkTestPayload = BarkTestPayload()):
         "via": res.get("via", ""),
         "endpoint_masked": res.get("endpoint_masked", ""),
     }
+
+
+# =====================================================================
+# API Endpoints: iPhone Remote Relay (Cloudflare Worker Bridge)
+# =====================================================================
+class RemoteRelayConfigPayload(BaseModel):
+    enabled: Optional[bool] = None
+    worker_url: Optional[str] = None
+    access_token: Optional[str] = None
+    room_id: Optional[str] = None
+    auto_deep_link_bark: Optional[bool] = None
+    regenerate_token: bool = False
+    sync_worker_secret: bool = False
+
+
+def _ensure_loopback_request(request: Request) -> None:
+    client_host = (request.client.host if request.client else "").strip().lower()
+    if client_host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(status_code=403, detail="配对二维码接口仅允许本机回环地址访问")
+
+
+@app.get("/api/remote/status")
+def get_remote_relay_status():
+    return REMOTE_BRIDGE.get_status()
+
+
+@app.post("/api/remote/config")
+def update_remote_relay_config(payload: RemoteRelayConfigPayload, request: Request):
+    _ensure_loopback_request(request)
+    current = get_remote_relay_config()
+    new_cfg = dict(current)
+
+    if payload.enabled is not None:
+        new_cfg["enabled"] = bool(payload.enabled)
+    if payload.worker_url is not None:
+        raw_url = str(payload.worker_url).strip()
+        if raw_url and not normalize_worker_url(raw_url):
+            raise HTTPException(status_code=400, detail="Worker URL 必须以 http:// 或 https:// 开头")
+        new_cfg["worker_url"] = normalize_worker_url(raw_url)
+    if payload.room_id is not None:
+        clean_room = str(payload.room_id).strip() or "default"
+        if not re.match(r"^[a-zA-Z0-9_-]{1,64}$", clean_room):
+            raise HTTPException(status_code=400, detail="room_id 仅允许字母、数字、下划线与连字符")
+        new_cfg["room_id"] = clean_room
+    if payload.auto_deep_link_bark is not None:
+        new_cfg["auto_deep_link_bark"] = bool(payload.auto_deep_link_bark)
+
+    generated_token = False
+    if payload.regenerate_token:
+        candidate_token = generate_access_token()
+        generated_token = True
+    elif payload.access_token is not None and payload.access_token.strip():
+        candidate_token = payload.access_token.strip()
+    else:
+        candidate_token = str(current.get("access_token") or "").strip()
+
+    should_sync = bool(payload.sync_worker_secret or payload.regenerate_token)
+    if should_sync:
+        ok, sync_msg = sync_token_to_cloudflare_worker(
+            candidate_token,
+            relay_worker_dir=os.path.join(ROOT_DIR, "relay_worker"),
+        )
+        if not ok:
+            raise HTTPException(
+                status_code=502,
+                detail=f"同步 Cloudflare Worker 失败，本地令牌未变更：{sync_msg}",
+            )
+
+    new_cfg["access_token"] = candidate_token
+    update_key("remote_relay", new_cfg)
+    REMOTE_BRIDGE.reload_config()
+    return {
+        "status": "ok",
+        "generated_token": generated_token,
+        "synced_worker": should_sync,
+        "remote_status": REMOTE_BRIDGE.get_status(),
+    }
+
+
+@app.get("/api/remote/pairing")
+def get_remote_pairing_info(request: Request):
+    _ensure_loopback_request(request)
+    cfg = get_remote_relay_config()
+    worker_url = cfg.get("worker_url", "")
+    token = cfg.get("access_token", "")
+    room_id = cfg.get("room_id", "default")
+    if not worker_url or not token:
+        raise HTTPException(status_code=400, detail="请先配置 Worker URL 与 Access Token 后再生成配对信息")
+    uri = build_pairing_uri(worker_url, token, room_id)
+    qr_svg = generate_pairing_qr_svg(uri)
+    return {
+        "pairing_uri": uri,
+        "worker_url": worker_url,
+        "room_id": room_id,
+        "qr_svg": qr_svg,
+    }
+
+
+@app.get("/remote-pair", response_class=HTMLResponse)
+def serve_remote_pair_page(request: Request):
+    """仅本机回环访问的轻量 iPhone 远程控制设置与二维码配对页面。"""
+    _ensure_loopback_request(request)
+    html = """<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>VideoLingo Remote 远程配对</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif; margin: 0; padding: 28px 16px; background: #0f172a; color: #f8fafc; }
+  .card { max-width: 680px; margin: 0 auto; background: #1e293b; border: 1px solid #334155; border-radius: 16px; padding: 24px; box-shadow: 0 20px 45px rgba(0,0,0,.35); }
+  h1 { margin: 0 0 6px; font-size: 20px; }
+  p.sub { margin: 0 0 20px; color: #94a3b8; font-size: 13px; }
+  label { display: block; font-size: 12px; color: #cbd5e1; margin: 12px 0 6px; font-weight: 600; }
+  input[type=text], input[type=password] { width: 100%; box-sizing: border-box; padding: 10px 12px; border-radius: 10px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; font-size: 13px; }
+  .row { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+  button { padding: 9px 14px; border-radius: 10px; border: none; background: #2563eb; color: #fff; font-weight: 600; font-size: 13px; cursor: pointer; }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  button.sec { background: #334155; color: #e2e8f0; }
+  button.warn { background: #b45309; color: #fff; }
+  .badge { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; }
+  .ok { background: rgba(16,185,129,.2); color: #34d399; }
+  .off { background: rgba(148,163,184,.2); color: #cbd5e1; }
+  .qrbox { margin-top: 18px; padding: 16px; background: #fff; border-radius: 12px; display: inline-block; }
+  .qrbox svg { display: block; width: 220px; height: 220px; }
+  pre { background: #0f172a; padding: 10px 12px; border-radius: 10px; overflow-x: auto; font-size: 12px; color: #93c5fd; word-break: break-all; white-space: pre-wrap; }
+  .msg { margin-top: 12px; font-size: 13px; color: #fbbf24; }
+</style>
+</head>
+<body>
+<div class="card">
+  <h1>📱 VideoLingo Remote · iPhone 远程配对</h1>
+  <p class="sub">仅限本机 127.0.0.1 访问。通过 Cloudflare Worker 中继远程操控 Mac。</p>
+  <div>连接状态：<span id="connBadge" class="badge off">加载中...</span> <span id="errText" style="color:#f87171;font-size:12px;"></span></div>
+  <label><input id="enabled" type="checkbox" /> 启用远程桥接</label>
+  <label>Cloudflare Worker URL</label>
+  <input id="workerUrl" type="text" placeholder="https://videolingo-remote-relay.xxx.workers.dev" />
+  <label>访问令牌 Access Token（留空保存将保留旧令牌）</label>
+  <input id="accessToken" type="password" placeholder="输入新令牌或点击下方生成" />
+  <label>房间 ID（默认 default）</label>
+  <input id="roomId" type="text" placeholder="default" />
+  <label><input id="autoBark" type="checkbox" checked /> Bark 通知自动附带 App 直达链接（videolingoremote://）</label>
+  <div class="row">
+    <button id="btnQr" onclick="loadPairing()">生成配对二维码</button>
+    <button id="btnCopy" class="sec" onclick="copyUri()">复制配对链接</button>
+    <button id="btnSave" class="sec" onclick="saveCfg(false)">保存并重连</button>
+    <button id="btnRotate" class="warn" onclick="saveCfg(true)">轮换令牌并同步 Cloudflare</button>
+  </div>
+  <div id="msg" class="msg"></div>
+  <div id="pairArea" style="display:none;margin-top:16px;">
+    <div id="qrBox" class="qrbox"></div>
+    <label>配对链接（可在 iPhone App 中直接粘贴导入）：</label>
+    <pre id="pairUri"></pre>
+  </div>
+</div>
+<script>
+let currentUri = '';
+let initialized = false;
+function setButtonsDisabled(disabled) {
+  for (const id of ['btnQr', 'btnCopy', 'btnSave', 'btnRotate']) {
+    const el = document.getElementById(id);
+    if (el) el.disabled = !!disabled;
+  }
+}
+async function loadStatus() {
+  const r = await fetch('/api/remote/status');
+  const s = await r.json();
+  if (!initialized) {
+    document.getElementById('enabled').checked = !!s.enabled;
+    document.getElementById('workerUrl').value = s.worker_url || '';
+    document.getElementById('roomId').value = s.room_id || 'default';
+    document.getElementById('autoBark').checked = s.auto_deep_link_bark !== false;
+    initialized = true;
+  }
+  const b = document.getElementById('connBadge');
+  b.textContent = s.connected ? '✅ 已连接 Worker' : (s.enabled ? '⏳ 未连接 / 重连中' : '⚪ 未启用');
+  b.className = 'badge ' + (s.connected ? 'ok' : 'off');
+  document.getElementById('errText').textContent = s.last_error || '';
+}
+async function saveCfg(regen) {
+  if (regen) {
+    const ok = window.confirm('轮换令牌将自动同步更新 Cloudflare Worker 的 RELAY_TOKEN，已配对的 iPhone 需要重新扫码。确定继续吗？');
+    if (!ok) return;
+  }
+  const manualToken = document.getElementById('accessToken').value.trim();
+  const body = {
+    enabled: document.getElementById('enabled').checked,
+    worker_url: document.getElementById('workerUrl').value.trim(),
+    access_token: manualToken,
+    room_id: document.getElementById('roomId').value.trim() || 'default',
+    auto_deep_link_bark: document.getElementById('autoBark').checked,
+    regenerate_token: !!regen,
+    sync_worker_secret: !!regen
+  };
+  setButtonsDisabled(true);
+  document.getElementById('msg').textContent = regen
+    ? '⏳ 正在同步 Cloudflare Worker 密钥并重连，请稍候（约 5-15 秒）...'
+    : '⏳ 正在保存配置并重连...';
+  try {
+    const r = await fetch('/api/remote/config', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { document.getElementById('msg').textContent = '❌ ' + (d.detail || '保存失败'); return; }
+    document.getElementById('accessToken').value = '';
+    if (regen) {
+      document.getElementById('msg').textContent = '✅ 已生成新令牌并同步至 Cloudflare Worker，正在重连（旧手机请重新扫码）';
+      currentUri = '';
+      await loadPairing();
+    } else {
+      document.getElementById('msg').textContent = '✅ 配置已保存并热重载';
+    }
+    await loadStatus();
+  } finally {
+    setButtonsDisabled(false);
+  }
+}
+async function loadPairing() {
+  const r = await fetch('/api/remote/pairing');
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { document.getElementById('msg').textContent = '❌ ' + (d.detail || '获取配对信息失败'); return; }
+  currentUri = d.pairing_uri || '';
+  document.getElementById('pairArea').style.display = 'block';
+  document.getElementById('pairUri').textContent = currentUri;
+  const qrBox = document.getElementById('qrBox');
+  if (d.qr_svg) { qrBox.style.display = 'inline-block'; qrBox.innerHTML = d.qr_svg; }
+  else { qrBox.style.display = 'none'; document.getElementById('msg').textContent = '提示：当前 Python 环境未安装 segno，请直接复制下方配对链接粘贴到 iPhone App。'; }
+}
+async function copyUri() {
+  if (!currentUri) await loadPairing();
+  if (!currentUri) return;
+  await navigator.clipboard.writeText(currentUri);
+  document.getElementById('msg').textContent = '✅ 配对链接已复制到剪贴板';
+}
+loadStatus();
+setInterval(loadStatus, 4000);
+</script>
+</body>
+</html>"""
+    return HTMLResponse(html, headers={"Cache-Control": "no-store"})
 
 
 # =====================================================================
@@ -4737,6 +4996,29 @@ register_original_narration_routes(
 from backend.mcp_server import register_mcp_routes
 
 register_mcp_routes(app)
+
+REMOTE_BRIDGE = RemoteRelayBridge(
+    get_state_fn=get_workspace_state,
+    get_logs_fn=lambda: list(LOG_BUFFER),
+    local_api_base="http://127.0.0.1:8502",
+    output_dir="output",
+)
+
+
+@app.on_event("startup")
+def _start_remote_bridge_on_startup():
+    try:
+        REMOTE_BRIDGE.start()
+    except Exception as exc:
+        print(f"[RemoteRelay] 启动后台桥接失败: {exc}")
+
+
+@app.on_event("shutdown")
+def _stop_remote_bridge_on_shutdown():
+    try:
+        REMOTE_BRIDGE.stop()
+    except Exception:
+        pass
 
 
 @app.get("/", response_class=HTMLResponse)

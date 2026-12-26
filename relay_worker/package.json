@@ -1,0 +1,16 @@
+{
+  "name": "videolingo-remote-relay",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker + SQLite Durable Objects 中继服务，用于 iPhone 远程操控无公网 IP 的 macOS VideoLingo Q",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250301.0",
+    "typescript": "^5.7.3",
+    "wrangler": "^4.177.0"
+  }
+}

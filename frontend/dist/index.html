@@ -108,6 +108,11 @@
           <span v-else>配置 Cookies</span>
         </button>
 
+        <button @click="openSettings('remote')" class="px-3 py-1.5 rounded-lg text-xs font-semibold transition flex items-center gap-1.5 whitespace-nowrap border" :class="remoteStatus.connected ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:border-emerald-500' : (remoteStatus.enabled ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:border-amber-500' : 'studio-subtle text-slate-500 hover:border-blue-500')" title="点击配置 iPhone 远程控制与配对二维码">
+          <span>📱</span>
+          <span>{{ remoteStatus.connected ? '远程在线' : (remoteStatus.enabled ? '远程重连中' : '手机远程') }}</span>
+        </button>
+
         <button @click="openMcpAuditModal" class="studio-subtle px-3 py-1.5 rounded-lg text-xs font-semibold hover:border-blue-500 transition flex items-center gap-1.5 whitespace-nowrap" title="查看所有 MCP 外部客户端调用历史与配音参数溯源">
           <span>🔌</span>
           <span>MCP 记录</span>
@@ -1426,6 +1431,11 @@
               <span class="flex items-center gap-2"><span>🔔</span><span>消息推送 (Bark)</span></span>
               <span v-if="cfg.notifications?.bark?.enabled && cfg.notifications?.bark?.server_url" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
             </button>
+            <button @click="openSettings('remote')" :class="settingsTab === 'remote' ? 'bg-blue-600 text-white shadow-xs' : 'text-slate-500 hover:bg-slate-500/10'" class="px-3 py-2.5 rounded-lg text-xs font-semibold text-left transition flex items-center justify-between gap-2">
+              <span class="flex items-center gap-2"><span>📱</span><span>手机远程控制</span></span>
+              <span v-if="remoteStatus.connected" class="w-2 h-2 rounded-full bg-emerald-400 shrink-0"></span>
+              <span v-else-if="remoteStatus.enabled" class="w-2 h-2 rounded-full bg-amber-400 shrink-0"></span>
+            </button>
           </div>
 
           <!-- Right Form Content -->
@@ -1875,6 +1885,121 @@
                   <div class="flex flex-col gap-1">
                     <label class="font-medium text-slate-500">点击跳转 URL (`url`，可选)</label>
                     <input v-model="cfg.notifications.bark.url" type="text" placeholder="留空则在 Bark 内查看正文" class="studio-input px-3 py-1.5 rounded-lg font-mono text-xs" />
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- REMOTE RELAY (IPHONE) -->
+            <div v-if="settingsTab === 'remote' && cfg.remote_relay" class="flex flex-col gap-4">
+              <div class="studio-subtle p-3.5 rounded-xl flex items-center justify-between gap-3 border border-blue-500/20">
+                <div class="flex-1 min-w-0">
+                  <div class="font-bold text-sm flex items-center gap-2 flex-wrap">
+                    <span>📱 启用 iPhone 远程控制 (Cloudflare Relay)</span>
+                    <span
+                      class="px-2 py-0.5 rounded text-[10px] font-bold"
+                      :class="remoteStatus.connected ? 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-400' : (cfg.remote_relay.enabled ? 'bg-amber-500/15 text-amber-600 dark:text-amber-400' : 'bg-slate-500/15 text-slate-500')"
+                    >
+                      {{ remoteStatus.connected ? '已连接 Worker' : (cfg.remote_relay.enabled ? '未连接 / 重连中' : '未启用') }}
+                    </span>
+                    <a href="/remote-pair" target="_blank" class="text-[11px] text-blue-500 hover:underline font-medium">独立配对页 ↗</a>
+                  </div>
+                  <div class="text-slate-400 mt-0.5">通过 Cloudflare Worker 中继穿透 NAT，在 iPhone 客户端远程操控下载、字幕与配音流程</div>
+                  <div v-if="remoteStatus.last_error" class="text-rose-500 mt-1 font-medium break-all">{{ remoteStatus.last_error }}</div>
+                </div>
+                <input type="checkbox" v-model="cfg.remote_relay.enabled" class="w-4 h-4 accent-blue-600 shrink-0" />
+              </div>
+
+              <div class="studio-subtle p-4 rounded-xl flex flex-col gap-3">
+                <div class="flex flex-col gap-1">
+                  <label class="font-bold text-xs">Cloudflare Worker URL</label>
+                  <input
+                    v-model="cfg.remote_relay.worker_url"
+                    type="text"
+                    placeholder="https://videolingo-remote-relay.xxx.workers.dev"
+                    class="studio-input px-3 py-1.5 rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div class="flex flex-col gap-1">
+                  <div class="flex items-center justify-between gap-2">
+                    <label class="font-bold text-xs">访问令牌 Access Token</label>
+                    <button @click="remoteShowToken = !remoteShowToken" type="button" class="text-[11px] text-blue-500 hover:underline font-medium">
+                      {{ remoteShowToken ? '🙈 隐藏' : '👁️ 显示' }}
+                    </button>
+                  </div>
+                  <input
+                    v-model="remoteTokenInput"
+                    :type="remoteShowToken ? 'text' : 'password'"
+                    :placeholder="remoteStatus.has_token ? '已配置令牌（留空保存将保留现有令牌）' : '输入访问令牌'"
+                    class="studio-input px-3 py-1.5 rounded-lg font-mono text-xs"
+                  />
+                </div>
+                <div class="grid grid-cols-2 gap-3 items-end">
+                  <div class="flex flex-col gap-1">
+                    <label class="font-medium text-slate-500">房间 ID (`room_id`)</label>
+                    <input v-model="cfg.remote_relay.room_id" type="text" placeholder="default" class="studio-input px-3 py-1.5 rounded-lg font-mono text-xs" />
+                  </div>
+                  <label class="studio-card px-3 py-2 rounded-lg flex items-center justify-between gap-2 cursor-pointer">
+                    <span class="font-medium">Bark 通知自动附带 App 直达链接</span>
+                    <input type="checkbox" v-model="cfg.remote_relay.auto_deep_link_bark" class="w-4 h-4 accent-blue-600 shrink-0" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  @click="loadRemotePairing"
+                  :disabled="remoteSaving || remoteRotating"
+                  type="button"
+                  class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50 transition"
+                >
+                  📷 生成配对二维码
+                </button>
+                <button
+                  @click="copyRemotePairingUri"
+                  :disabled="remoteSaving || remoteRotating"
+                  type="button"
+                  class="studio-subtle px-3.5 py-2 rounded-lg text-xs font-semibold hover:border-blue-500 disabled:opacity-50 transition"
+                >
+                  📋 复制配对链接
+                </button>
+                <button
+                  @click="saveRemoteRelayConfig(false)"
+                  :disabled="remoteSaving || remoteRotating"
+                  type="button"
+                  class="studio-subtle px-3.5 py-2 rounded-lg text-xs font-semibold hover:border-blue-500 disabled:opacity-50 transition"
+                >
+                  {{ remoteSaving ? '⏳ 保存中...' : '💾 保存并重连' }}
+                </button>
+                <button
+                  @click="saveRemoteRelayConfig(true)"
+                  :disabled="remoteSaving || remoteRotating"
+                  type="button"
+                  class="px-3.5 py-2 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 disabled:opacity-50 transition"
+                >
+                  {{ remoteRotating ? '⏳ 同步中...' : '🔄 轮换令牌并同步 Cloudflare' }}
+                </button>
+              </div>
+
+              <div v-if="remotePairing.visible" class="studio-subtle p-4 rounded-xl flex flex-col gap-3">
+                <div class="flex items-start gap-4 flex-wrap">
+                  <div
+                    v-if="remotePairing.qr_svg"
+                    v-html="remotePairing.qr_svg"
+                    class="w-60 h-60 p-3 bg-white rounded-xl border border-slate-200 shrink-0 [&_svg]:w-full [&_svg]:h-full [&_svg]:block"
+                  ></div>
+                  <div class="flex-1 min-w-[220px] flex flex-col gap-2">
+                    <div class="font-bold text-xs">iPhone 扫码或粘贴配对</div>
+                    <div class="text-slate-400">使用 `VideoLingo Remote` App 的「连接设置 → 扫描配对二维码」，或点击上方「复制配对链接」后在手机端粘贴导入。</div>
+                    <div class="flex items-center gap-2 pt-1">
+                      <button @click="remotePairing.showUri = !remotePairing.showUri" type="button" class="text-[11px] text-blue-500 hover:underline font-medium">
+                        {{ remotePairing.showUri ? '🙈 隐藏配对链接' : '👁️ 显示配对链接' }}
+                      </button>
+                      <button @click="copyRemotePairingUri" type="button" class="text-[11px] text-blue-500 hover:underline font-medium">
+                        📋 复制链接
+                      </button>
+                    </div>
+                    <pre v-if="remotePairing.showUri" class="studio-input p-2.5 rounded-lg font-mono text-[11px] break-all whitespace-pre-wrap select-all">{{ remotePairing.uri }}</pre>
                   </div>
                 </div>
               </div>
@@ -2734,6 +2859,31 @@
         const cookiesSaving = ref(false);
         const barkShowUrl = ref(false);
         const barkTesting = ref(false);
+        const DEFAULT_REMOTE_RELAY_SETTINGS = {
+          enabled: false,
+          worker_url: '',
+          room_id: 'default',
+          auto_deep_link_bark: true,
+        };
+        const remoteStatus = reactive({
+          enabled: false,
+          configured: false,
+          connected: false,
+          has_token: false,
+          room_id: 'default',
+          last_error: '',
+          auto_deep_link_bark: true,
+        });
+        const remoteTokenInput = ref('');
+        const remoteShowToken = ref(false);
+        const remoteSaving = ref(false);
+        const remoteRotating = ref(false);
+        const remotePairing = reactive({
+          visible: false,
+          uri: '',
+          qr_svg: '',
+          showUri: false,
+        });
         const barkLevelOptions = [
           { value: 'active', label: 'active（默认亮屏）' },
           { value: 'timeSensitive', label: 'timeSensitive（穿透专注）' },
@@ -2894,6 +3044,7 @@
           );
           cfg.notifications = Object.assign({}, cfg.notifications || {});
           cfg.notifications.bark = Object.assign({}, DEFAULT_BARK_SETTINGS, cfg.notifications.bark || {});
+          cfg.remote_relay = Object.assign({}, DEFAULT_REMOTE_RELAY_SETTINGS, cfg.remote_relay || {});
           llmProfiles.value = data.profiles || {};
           customTermsText.value = data.custom_terms || '';
           Object.assign(voiceCatalogs, data.voice_catalogs || {});
@@ -2938,6 +3089,107 @@
         function openSettings(tab) {
           settingsTab.value = tab || 'llm';
           showSettingsModal.value = true;
+          if (settingsTab.value === 'remote') {
+            fetchRemoteStatus();
+          }
+        }
+
+        async function fetchRemoteStatus() {
+          try {
+            const res = await fetch('/api/remote/status');
+            if (!res.ok) return;
+            const data = await res.json();
+            Object.assign(remoteStatus, {
+              enabled: Boolean(data.enabled),
+              configured: Boolean(data.configured),
+              connected: Boolean(data.connected),
+              has_token: Boolean(data.has_token),
+              room_id: data.room_id || 'default',
+              last_error: data.last_error || '',
+              auto_deep_link_bark: data.auto_deep_link_bark !== false,
+            });
+          } catch (_) {}
+        }
+
+        async function saveRemoteRelayConfig(regenerate = false) {
+          if (regenerate) {
+            const ok = window.confirm('轮换令牌将自动同步更新 Cloudflare Worker 的 RELAY_TOKEN，已配对的 iPhone 需要重新扫码。确定继续吗？');
+            if (!ok) return;
+            remoteRotating.value = true;
+          } else {
+            remoteSaving.value = true;
+          }
+          try {
+            const rcfg = cfg.remote_relay || {};
+            const res = await fetch('/api/remote/config', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                enabled: Boolean(rcfg.enabled),
+                worker_url: (rcfg.worker_url || '').trim(),
+                access_token: remoteTokenInput.value.trim(),
+                room_id: (rcfg.room_id || 'default').trim() || 'default',
+                auto_deep_link_bark: Boolean(rcfg.auto_deep_link_bark ?? true),
+                regenerate_token: Boolean(regenerate),
+                sync_worker_secret: Boolean(regenerate),
+              }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              showToast(`❌ ${data.detail || '保存远程配置失败'}`);
+              return;
+            }
+            remoteTokenInput.value = '';
+            if (data.remote_status) {
+              Object.assign(remoteStatus, data.remote_status);
+            } else {
+              await fetchRemoteStatus();
+            }
+            if (regenerate) {
+              showToast('✅ 已轮换令牌并同步 Cloudflare，旧手机请重新扫码');
+              await loadRemotePairing();
+            } else {
+              showToast('✅ 远程控制配置已保存并热重载');
+            }
+          } catch (e) {
+            showToast(`❌ 请求异常: ${e.message || e}`);
+          } finally {
+            remoteSaving.value = false;
+            remoteRotating.value = false;
+          }
+        }
+
+        async function loadRemotePairing() {
+          try {
+            const res = await fetch('/api/remote/pairing');
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+              showToast(`❌ ${data.detail || '获取配对二维码失败'}`);
+              return;
+            }
+            remotePairing.uri = data.pairing_uri || '';
+            remotePairing.qr_svg = data.qr_svg || '';
+            remotePairing.visible = true;
+            if (!remotePairing.qr_svg) {
+              showToast('提示：当前环境未安装 segno，可展开并复制配对链接');
+            }
+          } catch (e) {
+            showToast(`❌ 获取配对信息异常: ${e.message || e}`);
+          }
+        }
+
+        async function copyRemotePairingUri() {
+          if (!remotePairing.uri) {
+            await loadRemotePairing();
+          }
+          if (!remotePairing.uri) return;
+          try {
+            await navigator.clipboard.writeText(remotePairing.uri);
+            showToast('✅ 配对链接已复制到剪贴板');
+          } catch (_) {
+            remotePairing.showUri = true;
+            showToast('⚠️ 请手动复制下方配对链接');
+          }
         }
 
         async function saveAllConfig(closeModal = true) {
@@ -3001,12 +3253,21 @@
             'notifications.bark.waiting_sound': cfg.notifications?.bark?.waiting_sound ?? 'anticipate',
             'notifications.bark.error_level': cfg.notifications?.bark?.error_level || 'timeSensitive',
             'notifications.bark.error_sound': cfg.notifications?.bark?.error_sound ?? 'alarm',
+            'remote_relay.enabled': Boolean(cfg.remote_relay?.enabled),
+            'remote_relay.worker_url': (cfg.remote_relay?.worker_url || '').trim(),
+            'remote_relay.room_id': (cfg.remote_relay?.room_id || 'default').trim() || 'default',
+            'remote_relay.auto_deep_link_bark': Boolean(cfg.remote_relay?.auto_deep_link_bark ?? true),
           };
+          if (remoteTokenInput.value.trim()) {
+            updates['remote_relay.access_token'] = remoteTokenInput.value.trim();
+          }
           const res = await fetch('/api/config', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ updates, custom_terms: customTermsText.value }),
           });
+          remoteTokenInput.value = '';
+          fetchRemoteStatus();
           const resData = await res.json().catch(() => ({}));
           if (resData.voice_catalogs) {
             Object.assign(voiceCatalogs, resData.voice_catalogs);
@@ -3685,6 +3946,7 @@
           await fetchConfig();
           await fetchWorkspaceState(true);
           await fetchBatchState();
+          fetchRemoteStatus();
           if (wsState.stage_c?.waiting_confirm || speakerReview.available) {
             activeStage.value = 'c';
           } else if (wsState.video?.exists) {
@@ -3750,11 +4012,12 @@
           selectedProfile, newProfileName, customTermsText, voiceCatalogs,
           cookiesStatus, cookiesPasteText, cookiesSaving, llmTestState,
           barkShowUrl, barkTesting, barkLevelOptions, barkSoundOptions,
+          remoteStatus, remoteTokenInput, remoteShowToken, remoteSaving, remoteRotating, remotePairing,
           wsState, speakerReview, batchTasks, batchQueue, batchForm, showBatchAdvForm,
           expandedTaskConfigId, batchPreviewTask, batchPreviewSource, batchPreviewVideoUrl,
           currentVideoUrl, formatElapsed,
           toggleTheme, selectVideoSource, seekToTime, toggleDir, openSettings,
-          saveAllConfig, sendBarkTest, uploadCookiesFile, savePastedCookies, clearCookiesFile, saveBrowserCookieChoice,
+          saveAllConfig, sendBarkTest, fetchRemoteStatus, saveRemoteRelayConfig, loadRemotePairing, copyRemotePairingUri, uploadCookiesFile, savePastedCookies, clearCookiesFile, saveBrowserCookieChoice,
           handleProfile, testLlmApi, downloadYoutube, uploadVideoFile,
           deleteVideo, uploadSubtitleBypass, startSubtitlePipeline, reapplyTerms,
           resetSubtitles, archiveWorkspace, syncSpeakerCardToLines, startDubbing,

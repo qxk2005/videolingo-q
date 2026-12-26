@@ -192,3 +192,16 @@ node_modules/
 !frontend/dist/
 !frontend/dist/**
 .ytdlp_venv/
+
+# remote relay & iOS build artifacts
+relay_worker/node_modules/
+relay_worker/.wrangler/
+relay_worker/.dev.vars
+ios_client/build/
+ios_client/.build/
+ios_client/DerivedData/
+ios_client/*.xcarchive
+ios_client/VideoLingoRemote.xcodeproj/xcuserdata/
+ios_client/VideoLingoRemote.xcodeproj/project.xcworkspace/xcuserdata/
+*.p8
+*.mobileprovision
